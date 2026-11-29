@@ -1,0 +1,4 @@
+ticker,field,value,reason
+VNQ,bucket,real_assets,Real estate: grouped with gold and commodities as a real asset
+SCHH,bucket,real_assets,Real estate: grouped with gold and commodities as a real asset
+REM,bucket,real_assets,Real estate (mortgage REITs): grouped with real assets

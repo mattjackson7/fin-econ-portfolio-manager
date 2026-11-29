@@ -6,6 +6,7 @@
 | `goals.py` | Client goals as cash flows; horizon, funded ratio, required return | [Name] |
 | `spec.py` | Policy rules turning a profile into a `PortfolioSpec` (all judgment calls in one place) | [Name] |
 | `portfolio.py` | Builds a client's portfolio from returns and its spec, with an explanation | [Name] |
+| `universe.py` | Builds `data/universe.csv` from fund-data exports; loads it (see `data/README.md`) | [Name] |
 | `estimation.py` | Returns, expected returns (historical and equilibrium), shrinkage covariance | [Name] |
 | `optimizer.py` | Mean-variance (optionally vs. liabilities) and minimum-variance with weight cap, ESG minimum and asset-class bounds | [Name] |
 | `benchmarks.py` | Equal weight, 60/40, Markowitz, minimum variance | [Name] |

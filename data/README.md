@@ -1,24 +1,48 @@
 # Data
 
-## Fund universe
+## Files
 
-`universe.csv` lists the funds: ticker, name, asset class, bucket (`equity`, `bonds` or `real_assets`, used for client asset-class limits), and an ESG label. An optional `ref_weight` column (e.g. market cap) sets each fund's share of its bucket in the reference portfolio; without it, funds in a bucket share equally (1 for ESG-labelled funds). This list is a draft. Verify the tickers and names, and change the file to change the universe everywhere.
+| File | What it is | Edited by |
+| --- | --- | --- |
+| `ETF data.csv` | Fund data exported from Bloomberg (one row per ETF) | Hand / Bloomberg export |
+| `universe_overrides.csv` | Corrections to individual funds (e.g. real-estate funds moved to `real_assets`) | Hand |
+| `universe.csv` | The fund list the models use. **Generated: do not edit by hand.** | `build_universe.py` |
+| `prices.csv` | Adjusted daily prices from Yahoo Finance. **Generated: do not edit by hand.** | `load_prices.py` |
 
-ESG-labelled funds are a proxy, since detailed ESG ratings are often paid. They were launched around 2016 to 2018 [confirm inception dates], so they have no data for 2008. A 2008 stress test must use a universe without them (pick the columns before calling `daily_returns`).
+## Adding or changing funds
 
-## Downloading prices
+1. Add rows to `ETF data.csv`, or save a new Bloomberg export with the **same column headers** anywhere in `data/`. Every CSV in `data/` with an `ETF Ticker` column is read. If a ticker appears in two files, the file later in alphabetical order wins.
+2. Rebuild the fund list, then download prices for the new funds only. Run from the project folder in the Codespace terminal (Terminal > New Terminal):
 
-`load_prices.py` downloads adjusted daily prices into `prices.csv`. One person runs it once, then commits `prices.csv` so everyone shares identical data. Run this full sequence from the project folder in the Codespace terminal (Terminal > New Terminal):
+   ```
+   cd /workspaces/YOUR-REPO-NAME
+   python3 data/build_universe.py
+   python3 data/load_prices.py
+   ```
 
-```
-cd /workspaces/YOUR-REPO-NAME
-python3 data/load_prices.py
-```
+   Use your actual repo name in place of `YOUR-REPO-NAME`.
+3. Check the summaries both scripts print (bucket counts, ESG funds, funds with no Yahoo data), run `python3 -m pytest`, then commit `universe.csv`, `prices.csv` and your source file, and Sync Changes.
 
-Use your actual repo name in place of `YOUR-REPO-NAME`. Then click Source Control, commit `data/prices.csv`, and Sync Changes.
+A test fails if someone edits the fund data but forgets step 2, so the two never drift apart.
+
+## How `universe.csv` is built
+
+`models/universe.py` does the work. The rules live at the top of that file:
+
+- **Bucket** (used for each client's asset-class limits): `Equity` → `equity`, `Fixed Income` → `bonds`, `Commodity` → `real_assets`. A new asset class in the data stops the build with a message saying where to add it.
+- **ESG label** (1 or 0): 1 if the fund name contains "ESG", "Fossil Fuel", "Sustainab" or "SRI". Currently 9 funds.
+- **ESG score** (1–100): Bloomberg's score. Its placeholders (`-999998` and `#N/A Field Not Applicable`) become blank. Treasuries, munis, gold and commodity funds have no score.
+- **Reference weight**: total net assets, so bigger funds get a bigger share of their bucket in the reference portfolio.
+- **Overrides**: `universe_overrides.csv` changes one field of one fund, with a reason, e.g. `VNQ,bucket,real_assets,Real estate`. Overrides for funds not in the data are ignored.
+- If Bloomberg renames a column, update `SOURCE_COLUMNS` in `models/universe.py`.
+
+## Prices
+
+`load_prices.py` downloads prices only for funds not already in `prices.csv`, so adding funds never changes existing results. `python3 data/load_prices.py --refresh` re-downloads everything; tell the team first, because Yahoo revises past prices slightly.
+
+Funds launched on different dates. Each fund keeps its own history (blank before launch), and a fund enters a backtest once it has a full lookback window of data (2 years by default). Early years have few funds: no bond fund until mid-2004, no gold or real estate until about 2007, and no ESG fund until about 2008 (2 years after launch). Pass `start=` to `walk_forward` for clients that need those; the error message says which limit failed and when.
 
 ## Rules
 
-- Do not edit `prices.csv` by hand.
-- If you re-download, tell the team, because results can change slightly when prices are revised.
-- Record the download date here: [date].
+- Do not edit `universe.csv` or `prices.csv` by hand.
+- Last full price download: 2026-11-29 (81 funds, 2000-01-03 to 2026-11-27).

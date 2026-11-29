@@ -1,3 +1,5 @@
+from io import StringIO
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,12 +9,23 @@ from models.backtest import walk_forward
 from models.clients import EXAMPLE_INDIVIDUALS, EXAMPLE_INSTITUTIONS, IndividualProfile, InstitutionalProfile
 from models.estimation import covariance, equilibrium_returns, reference_weights
 from models.optimizer import mean_variance
-from models.portfolio import (
-    REFERENCE_MIX, InfeasibleSpec, build_portfolio, load_universe, make_client_strategy,
-)
+from models.portfolio import REFERENCE_MIX, InfeasibleSpec, build_portfolio, make_client_strategy
 from models.spec import MARKET_RISK_AVERSION, PortfolioSpec, equity_cap, profile_to_spec
 
-UNIVERSE = load_universe()
+# A fixed small universe, so these tests don't change when funds are added to data/.
+UNIVERSE = pd.read_csv(StringIO("""ticker,bucket,esg_label
+SPY,equity,0
+EFA,equity,0
+EEM,equity,0
+AGG,bonds,0
+TLT,bonds,0
+LQD,bonds,0
+GLD,real_assets,0
+VNQ,real_assets,0
+ESGU,equity,1
+ESGD,equity,1
+EAGG,bonds,1
+"""), index_col="ticker")
 
 
 def fake_universe_returns(n=800, seed=1):

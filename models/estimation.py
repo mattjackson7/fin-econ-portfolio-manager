@@ -5,11 +5,19 @@ from sklearn.covariance import LedoitWolf
 TRADING_DAYS = 252
 
 
+MAX_GAP_DAYS = 5  # a missing price inside a fund's history is carried forward at most this long
+
+
 def daily_returns(prices: pd.DataFrame) -> pd.DataFrame:
-    """Simple daily returns. Rows with any missing value are dropped, so the sample starts
-    at the youngest fund. Pick the columns you need before calling (for example, leave out
-    ESG funds when testing 2008)."""
-    return prices.pct_change().dropna()
+    """Takes daily prices (one column per fund); returns simple daily returns.
+
+    Funds keep their own start dates: a fund's returns are missing (NaN) before it launched,
+    and the other funds keep their full history. Strategies only see funds with a complete
+    history in their window (backtest.walk_forward and portfolio.build_portfolio drop the
+    rest), so a fund enters the backtest once it has `lookback` days of data.
+    Short gaps inside a fund's history are carried forward (zero return)."""
+    filled = prices.ffill(limit=MAX_GAP_DAYS)
+    return filled.pct_change(fill_method=None).dropna(how="all")
 
 
 def expected_returns(returns: pd.DataFrame, periods: int = TRADING_DAYS) -> pd.Series:

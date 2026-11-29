@@ -6,7 +6,6 @@ make_client_strategy wraps this in the standard strategy shape (past returns in,
 out), so a client's portfolio can be run through backtest.walk_forward like any benchmark.
 """
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -15,8 +14,7 @@ from scipy.optimize import linprog
 from models.estimation import covariance, equilibrium_returns, reference_weights
 from models.optimizer import mean_variance
 from models.spec import MARKET_RISK_AVERSION, PortfolioSpec
-
-UNIVERSE_FILE = Path(__file__).resolve().parents[1] / "data" / "universe.csv"
+from models.universe import load_universe  # noqa: F401  (re-exported for convenience)
 
 # The reference portfolio: a standard balanced mix. A client with the market's risk
 # aversion and no binding limits ends up holding exactly this.
@@ -34,11 +32,6 @@ class PortfolioResult:
     weights: pd.Series  # by ticker, sums to 1, only funds with weight > 0
     expected_returns: pd.Series  # annual, the equilibrium estimates used
     explanation: list[str]  # spec.reasons, then which limits shaped the result
-
-
-def load_universe(path=UNIVERSE_FILE) -> pd.DataFrame:
-    """Reads universe.csv; returns it indexed by ticker."""
-    return pd.read_csv(path, index_col="ticker")
 
 
 def eligible_funds(universe: pd.DataFrame, spec: PortfolioSpec, available) -> pd.DataFrame:
@@ -161,6 +154,10 @@ def make_client_strategy(universe: pd.DataFrame, spec: PortfolioSpec):
     """Takes the universe and a spec; returns strategy(window) -> weights for walk_forward."""
 
     def strategy(window: pd.DataFrame) -> pd.Series:
-        return build_portfolio(window, universe, spec).weights
+        try:
+            return build_portfolio(window, universe, spec).weights
+        except InfeasibleSpec as e:
+            raise InfeasibleSpec(f"Rebalance after {window.index[-1].date()}: {e} Funds with full history "
+                                 f"in this window: {window.shape[1]}. Try a later backtest start.") from e
 
     return strategy

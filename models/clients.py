@@ -41,7 +41,7 @@ class IndividualProfile:
     name: str
     age: int
     wealth: float
-    risk_tolerance: int
+    risk_tolerance: float
     goals: list[Goal] = field(default_factory=list)
     annual_savings: float = 0.0
     savings_until_age: int | None = None
@@ -69,7 +69,7 @@ class InstitutionalProfile:
     name: str
     kind: str
     assets: float
-    risk_tolerance: int
+    risk_tolerance: float
     liabilities: list[Goal] = field(default_factory=list)
     spending_rate: float = 0.0
     policy_ranges: dict[str, tuple[float, float]] = field(default_factory=dict)

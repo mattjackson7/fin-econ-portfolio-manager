@@ -109,11 +109,11 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
     tolerance = min(p.risk_tolerance, capacity)
     if capacity < p.risk_tolerance:
         reasons.append(
-            f"Risk tolerance lowered from {p.risk_tolerance} to {tolerance:.1f}: resources cover "
+            f"Risk tolerance lowered from {p.risk_tolerance:.1f} to {tolerance:.1f}: resources cover "
             f"{funded:.0%} of essential goals, so a large loss could not be made up."
         )
     else:
-        reasons.append(f"Risk tolerance {p.risk_tolerance} as stated; essential goals are {funded:.0%} funded.")
+        reasons.append(f"Risk tolerance {p.risk_tolerance:.1f} as stated; essential goals are {funded:.0%} funded.")
 
     req = g.required_return(p.wealth, p.annual_savings, savings_years, p.goals, p.age) if p.goals else None
     if p.goals and req is None:
@@ -145,7 +145,7 @@ def institutional_spec(p: InstitutionalProfile) -> PortfolioSpec:
         funded = p.assets / g.present_value(p.liabilities, 0)
         capacity = capacity_tolerance(funded)
         if capacity < tolerance:
-            reasons.append(f"Risk tolerance lowered from {tolerance} to {capacity:.1f}: plan is {funded:.0%} funded.")
+            reasons.append(f"Risk tolerance lowered from {tolerance:.1f} to {capacity:.1f}: plan is {funded:.0%} funded.")
             tolerance = capacity
         hedge = {p.liability_proxy: 1.0 / funded}
         reasons.append(

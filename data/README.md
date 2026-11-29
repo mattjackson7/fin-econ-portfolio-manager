@@ -30,6 +30,7 @@ A test fails if someone edits the fund data but forgets step 2, so the two never
 `models/universe.py` does the work. The rules live at the top of that file:
 
 - **Bucket** (used for each client's asset-class limits): `Equity` → `equity`, `Fixed Income` → `bonds`, `Commodity` → `real_assets`. A new asset class in the data stops the build with a message saying where to add it.
+- **Category** (finer, for client exclusions such as "no emerging markets"): from keyword rules on the fund name in `CATEGORY_RULES`, e.g. names with "Select Sector" → `sector_equity`. A fund no rule matches gets `other`, and a test flags it.
 - **ESG label** (1 or 0): 1 if the fund name contains "ESG", "Fossil Fuel", "Sustainab" or "SRI". Currently 9 funds.
 - **ESG score** (1–100): Bloomberg's score. Its placeholders (`-999998` and `#N/A Field Not Applicable`) become blank. Treasuries, munis, gold and commodity funds have no score.
 - **Reference weight**: total net assets, so bigger funds get a bigger share of their bucket in the reference portfolio.

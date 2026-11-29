@@ -36,14 +36,46 @@ BUCKETS = {
     "Commodity": "real_assets",
 }
 
+# Finer categories, so clients can exclude things in plain terms ("no emerging markets").
+# First matching rule wins: (Bloomberg asset class or None for any, name keywords, category).
+# Fix individual funds in universe_overrides.csv (field "category").
+CATEGORY_RULES = [
+    ("Fixed Income", ["Emerging Markets", "International"], "international_bonds"),
+    ("Fixed Income", ["High Yield"], "high_yield_bonds"),
+    ("Fixed Income", ["Muni", "Tax-Exempt"], "municipal_bonds"),
+    ("Fixed Income", ["TIPS"], "inflation_linked_bonds"),
+    ("Fixed Income", ["T-Bill", "0-3 Month", "0-1 Year"], "cash_like"),
+    ("Fixed Income", ["MBS"], "mortgage_bonds"),
+    ("Fixed Income", ["Corporate"], "corporate_bonds"),
+    ("Fixed Income", ["Treasury"], "government_bonds"),
+    ("Fixed Income", ["Aggregate", "Total Bond"], "aggregate_bonds"),
+    (None, ["Gold"], "gold"),
+    (None, ["Commodity"], "commodities"),
+    (None, ["Real Estate", "REIT"], "real_estate"),
+    ("Equity", ["Emerging", "MSCI EM"], "emerging_equity"),
+    ("Equity", ["Select Sector"], "sector_equity"),
+    ("Equity", ["Clean Energy"], "clean_energy"),
+    ("Equity", ["International", "EAFE", "Developed"], "international_equity"),
+    ("Equity", [""], "us_equity"),  # any other equity fund
+]
+
 # A fund is ESG-labelled if its name contains one of these (case-insensitive).
 # Individual funds can be changed in universe_overrides.csv.
 ESG_NAME_KEYWORDS = ["ESG", "Fossil Fuel", "Sustainab", "SRI"]
 
 OUTPUT_COLUMNS = [
-    "ticker", "name", "asset_class", "bucket", "esg_label", "esg_score", "ref_weight",
+    "ticker", "name", "asset_class", "bucket", "category", "esg_label", "esg_score", "ref_weight",
     "expense_ratio", "inception_date", "morningstar_rating", "bid_ask_spread", "source",
 ]
+
+
+def categorize(name: str, asset_class: str) -> str:
+    """Takes a fund's name and asset class; returns its category from CATEGORY_RULES,
+    or "other" if no rule matches."""
+    for cls, keywords, category in CATEGORY_RULES:
+        if cls in (None, asset_class) and any(k.lower() in name.lower() for k in keywords):
+            return category
+    return "other"
 
 
 def find_sources(data_dir=DATA_DIR) -> list[Path]:
@@ -117,6 +149,7 @@ def build_universe(sources=None, overrides_file=OVERRIDES_FILE) -> pd.DataFrame:
     if unknown:
         raise ValueError(f"Unknown asset classes {unknown}. Add them to BUCKETS in models/universe.py.")
     df["bucket"] = df["asset_class"].map(BUCKETS)
+    df["category"] = [categorize(n, c) for n, c in zip(df["name"], df["asset_class"])]
     pattern = "|".join(ESG_NAME_KEYWORDS)
     df["esg_label"] = df["name"].str.contains(pattern, case=False, regex=True).astype(int)
     df["ref_weight"] = df.get("total_net_assets")
@@ -138,6 +171,8 @@ def summary(df: pd.DataFrame) -> str:
     """Takes the universe table; returns a short text summary for checking a build."""
     lines = [f"{len(df)} funds"]
     lines += [f"  {b}: {n}" for b, n in df["bucket"].value_counts().items()]
+    for cat, group in df.groupby("category"):
+        lines.append(f"  category {cat}: {', '.join(group['ticker'])}")
     lines.append(f"  ESG-labelled: {int(df['esg_label'].sum())} ({', '.join(df.loc[df['esg_label'] == 1, 'ticker'])})")
     no_score = df.loc[df["esg_score"].isna(), "ticker"].tolist()
     lines.append(f"  No ESG score ({len(no_score)}): {', '.join(no_score)}")

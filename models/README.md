@@ -2,6 +2,7 @@
 
 | File | What it does | Owner |
 | --- | --- | --- |
+| `intake.py` | Every variable collected from a client (survey/chat/form), the risk questionnaire and its scoring, validation, and conversion to a profile | [Name] |
 | `clients.py` | Survey outputs: individual and institutional client profiles | [Name] |
 | `goals.py` | Client goals as cash flows; horizon, funded ratio, required return | [Name] |
 | `spec.py` | Policy rules turning a profile into a `PortfolioSpec` (all judgment calls in one place) | [Name] |
@@ -16,7 +17,8 @@
 ## How a client's portfolio is built
 
 ```
-survey -> IndividualProfile / InstitutionalProfile      (clients.py, goals.py)
+survey/chat -> intake variables                         (intake.py: set_values, missing)
+       -> IndividualProfile / InstitutionalProfile      (intake.to_profile; clients.py, goals.py)
        -> PortfolioSpec                                  (spec.py: profile_to_spec)
        -> weights + explanation                          (portfolio.py: build_portfolio)
 ```

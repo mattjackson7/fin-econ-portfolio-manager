@@ -61,7 +61,13 @@ def test_universe_csv_is_up_to_date_with_fund_data():
     built = build_universe().set_index("ticker")
     saved = load_universe()
     assert list(saved.index) == list(built.index), "Run: python3 data/build_universe.py"
-    assert saved["bucket"].equals(built["bucket"]) and saved["esg_label"].equals(built["esg_label"])
+    for col in ("bucket", "category", "esg_label"):
+        assert saved[col].equals(built[col]), f"{col} out of date. Run: python3 data/build_universe.py"
+
+
+def test_every_fund_has_a_category():
+    u = load_universe()
+    assert not (u["category"] == "other").any(), u.index[u["category"] == "other"].tolist()
 
 
 def test_daily_returns_keeps_history_of_older_funds():

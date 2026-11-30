@@ -44,11 +44,9 @@ def reference_weights(universe: pd.DataFrame, bucket_mix: dict[str, float]) -> p
         raw = universe["ref_weight"].fillna(0.0).astype(float)
     else:
         raw = pd.Series(1.0, index=universe.index)
-    w = pd.Series(0.0, index=universe.index)
-    for bucket, share in bucket_mix.items():
-        members = universe.index[universe["bucket"] == bucket]
-        if len(members) and raw[members].sum() > 0:
-            w[members] = share * raw[members] / raw[members].sum()
+    bucket_total = raw.groupby(universe["bucket"]).transform("sum")
+    share = universe["bucket"].map(bucket_mix).fillna(0.0)
+    w = (share * raw / bucket_total.where(bucket_total > 0)).fillna(0.0)
     if w.sum() == 0:
         raise ValueError("No funds in any reference bucket.")
     return w / w.sum()

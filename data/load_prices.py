@@ -8,12 +8,16 @@ Funds already in prices.csv are not re-downloaded, so adding funds to the univer
 change anyone's existing results. Funds removed from the universe are dropped from the file.
 """
 import argparse
+import sys
 from pathlib import Path
 
 import pandas as pd
 import yfinance as yf
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from models.universe import mark_duplicates  # noqa: E402
+
 UNIVERSE = ROOT / "data" / "universe.csv"
 PRICES = ROOT / "data" / "prices.csv"
 START = "2000-01-01"
@@ -55,6 +59,9 @@ def main() -> None:
     print(f"Saved {PRICES}: {prices.shape[1]} funds, {prices.index.min().date()} to {prices.index.max().date()}")
     if failed:
         print(f"WARNING: no data from Yahoo for {failed}. Check the tickers in the fund-data file.")
+    universe = mark_duplicates(pd.read_csv(UNIVERSE), prices)  # recheck duplicates with new prices
+    universe.to_csv(UNIVERSE, index=False)
+    print(f"Duplicates (not used by the optimizer): {(universe['duplicate_of'].fillna('') != '').sum()}")
     starts = prices.apply(lambda s: s.first_valid_index())
     late = starts[starts > pd.Timestamp(START) + pd.Timedelta(days=7)].sort_values()
     if len(late):

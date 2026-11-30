@@ -46,7 +46,7 @@ class IndividualProfile:
     annual_savings: float = 0.0
     savings_until_age: int | None = None
     horizon_years: float | None = None
-    min_esg_share: float = 0.0
+    min_esg_score: float | None = None  # minimum average ESG score (1-100), None = no ESG rule
     excluded_tickers: frozenset[str] = frozenset()
     max_weight: float = 0.25
 
@@ -74,7 +74,7 @@ class InstitutionalProfile:
     spending_rate: float = 0.0
     policy_ranges: dict[str, tuple[float, float]] = field(default_factory=dict)
     liability_proxy: str = "TLT"
-    min_esg_share: float = 0.0
+    min_esg_score: float | None = None  # minimum average ESG score (1-100), None = no ESG rule
     excluded_tickers: frozenset[str] = frozenset()
     max_weight: float = 0.25
 
@@ -119,7 +119,7 @@ EXAMPLE_INDIVIDUALS = [
         risk_tolerance=6,
         annual_savings=20_000,
         savings_until_age=65,
-        min_esg_share=0.5,
+        min_esg_score=80,
         excluded_tickers=frozenset({"GLD"}),
         goals=[Goal("Retirement income", 5_000, start=65, end=90, payments_per_year=12)],
     ),

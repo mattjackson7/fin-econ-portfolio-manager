@@ -85,7 +85,7 @@ def test_preferences_become_constraints():
     set_values(intake, {**YOUNG_PROFESSIONAL, "esg_preference": "require", "emergency_fund": 10_000,
                         "excluded_categories": ["emerging_equity", "gold"]})
     p = to_profile(intake, UNIVERSE)
-    assert p.min_esg_share == 0.5
+    assert p.min_esg_score == 80
     assert p.excluded_tickers == set(UNIVERSE.index[UNIVERSE["category"].isin(["emerging_equity", "gold"])])
     assert {"EEM", "VWO", "GLD"} <= p.excluded_tickers
     assert any(g.name == "Emergency reserve" and g.start == 26 for g in p.goals)

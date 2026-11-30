@@ -46,7 +46,7 @@ class PortfolioSpec:
     risk_aversion: lambda in "maximize expected return - lambda/2 * variance".
     bucket_bounds: {asset class: (min share, max share)} using universe.csv's bucket column.
     max_weight: cap on any single fund.
-    min_esg_share: minimum share in ESG-labelled funds.
+    min_esg_score: minimum portfolio-average ESG score (1-100), or None for no ESG rule.
     excluded_tickers: funds the client will not hold.
     liability_hedge: {ticker: weight} of a portfolio that behaves like the client's
         liabilities. If set, the optimizer minimizes the risk of assets *minus* liabilities
@@ -58,7 +58,7 @@ class PortfolioSpec:
     risk_aversion: float
     bucket_bounds: dict[str, tuple[float, float]]
     max_weight: float = 0.25
-    min_esg_share: float = 0.0
+    min_esg_score: float | None = None
     excluded_tickers: frozenset[str] = frozenset()
     liability_hedge: dict[str, float] = field(default_factory=dict)
     reasons: list[str] = field(default_factory=list)
@@ -125,7 +125,7 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         risk_aversion=tolerance_to_risk_aversion(tolerance),
         bucket_bounds=_default_buckets(eq_cap),
         max_weight=p.max_weight,
-        min_esg_share=p.min_esg_share,
+        min_esg_score=p.min_esg_score,
         excluded_tickers=p.excluded_tickers,
         reasons=reasons,
         stats={"horizon_years": hz, "funded_ratio": funded, "tolerance_used": tolerance,
@@ -178,7 +178,7 @@ def institutional_spec(p: InstitutionalProfile) -> PortfolioSpec:
         risk_aversion=tolerance_to_risk_aversion(tolerance),
         bucket_bounds=buckets,
         max_weight=p.max_weight,
-        min_esg_share=p.min_esg_share,
+        min_esg_score=p.min_esg_score,
         excluded_tickers=p.excluded_tickers,
         liability_hedge=hedge,
         reasons=reasons,

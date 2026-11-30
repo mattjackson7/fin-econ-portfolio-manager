@@ -13,18 +13,18 @@ from models.portfolio import REFERENCE_MIX, InfeasibleSpec, build_portfolio, mak
 from models.spec import MARKET_RISK_AVERSION, PortfolioSpec, equity_cap, profile_to_spec
 
 # A fixed small universe, so these tests don't change when funds are added to data/.
-UNIVERSE = pd.read_csv(StringIO("""ticker,bucket,esg_label
-SPY,equity,0
-EFA,equity,0
-EEM,equity,0
-AGG,bonds,0
-TLT,bonds,0
-LQD,bonds,0
-GLD,real_assets,0
-VNQ,real_assets,0
-ESGU,equity,1
-ESGD,equity,1
-EAGG,bonds,1
+UNIVERSE = pd.read_csv(StringIO("""ticker,bucket,esg_label,esg_score
+SPY,equity,0,77
+EFA,equity,0,81
+EEM,equity,0,65
+AGG,bonds,0,72
+TLT,bonds,0,
+LQD,bonds,0,70
+GLD,real_assets,0,
+VNQ,real_assets,0,60
+ESGU,equity,1,80
+ESGD,equity,1,83
+EAGG,bonds,1,79
 """), index_col="ticker")
 
 
@@ -99,7 +99,9 @@ def test_every_example_client_respects_all_rules(profile):
     buckets = UNIVERSE.loc[w.index, "bucket"]
     for b, (lo, hi) in spec.bucket_bounds.items():
         assert lo - 1e-6 <= w[buckets == b].sum() <= hi + 1e-6
-    assert w[UNIVERSE.loc[w.index, "esg_label"] > 0].sum() >= spec.min_esg_share - 1e-6
+    if spec.min_esg_score is not None:
+        scores = UNIVERSE.loc[w.index, "esg_score"].fillna(UNIVERSE["esg_score"].median())
+        assert scores @ w >= spec.min_esg_score - 1e-6
     assert res.explanation  # always explains itself
 
 
@@ -160,3 +162,16 @@ def test_client_strategy_runs_in_backtest():
     port, targets, _ = walk_forward(R, strat, lookback=300, rebalance_every=63)
     assert len(port) == len(R) - 300 and np.isfinite(port).all()
     assert np.allclose(targets.sum(axis=1), 1)
+
+
+def test_esg_score_rule_raises_average_and_explains_it():
+    base = profile_to_spec(EXAMPLE_INDIVIDUALS[1])  # near-retiree, no ESG rule
+    plain = build_portfolio(R, UNIVERSE, base)
+    base.min_esg_score = 79
+    green = build_portfolio(R, UNIVERSE, base)
+    avg = lambda w: UNIVERSE.loc[w.index, "esg_score"].fillna(UNIVERSE["esg_score"].median()) @ w
+    assert avg(green.weights) >= 79 - 1e-6 and avg(green.weights) > avg(plain.weights)
+    assert any("ESG score" in line for line in green.explanation)
+    base.min_esg_score = 90  # higher than any fund
+    with pytest.raises(InfeasibleSpec, match="ESG score"):
+        build_portfolio(R, UNIVERSE, base)

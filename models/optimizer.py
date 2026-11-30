@@ -21,13 +21,25 @@ def _linear_constraints(n, esg_scores, min_esg, groups):
     return cons
 
 
-def _solve(objective, n, max_weight, esg_scores, min_esg, jac=None, groups=None):
+def _start_point(n, max_weight, x0):
+    """Starting weights for the solver: equal weights, or a blend of x0 (e.g. the previous
+    rebalance's weights) with equal weights so every fund can still enter."""
+    equal = np.full(n, 1.0 / n)
+    if x0 is None:
+        return equal
+    x = 0.9 * np.clip(np.asarray(x0, dtype=float), 0.0, max_weight) + 0.1 * equal
+    return x / x.sum()
+
+
+def _solve(objective, n, max_weight, esg_scores, min_esg, jac=None, groups=None, x0=None):
     """Minimize objective(w) subject to sum(w) = 1, 0 <= w <= max_weight, optionally
     esg_scores @ w >= min_esg, and group bounds (see _linear_constraints).
-    jac, if given, is the gradient of objective (much faster with many funds)."""
+    jac, if given, is the gradient of objective (much faster with many funds).
+    x0, if given, is a starting guess (warm start). It speeds things up; when several portfolios
+    are almost equally good it can also pick a slightly different one of them."""
     result = minimize(
         objective,
-        x0=np.full(n, 1.0 / n),
+        x0=_start_point(n, max_weight, x0),
         jac=jac,
         method="SLSQP",
         bounds=[(0.0, max_weight)] * n,
@@ -59,6 +71,7 @@ def mean_variance(
     buckets: pd.Series | None = None,
     bucket_bounds: dict | None = None,
     hedge: pd.Series | None = None,
+    x0: pd.Series | None = None,
 ) -> pd.Series:
     """Maximize mu'w - (risk_aversion / 2) (w - h)'Sigma(w - h). mu and cov must be annualized.
 
@@ -66,6 +79,7 @@ def mean_variance(
     that mimics its liabilities, so the risk term is the variance of assets minus
     liabilities (surplus risk). The same form with h = a benchmark is tracking error.
     buckets/bucket_bounds limit the share in each asset class, e.g. {"equity": (0, 0.6)}.
+    x0: optional starting weights (e.g. last rebalance's) to speed up the solver.
     """
     m, s = mu.values, cov.values
     h = np.zeros(len(m)) if hedge is None else hedge.reindex(mu.index).fillna(0.0).values
@@ -77,8 +91,9 @@ def mean_variance(
     def gradient(w):
         return -m + risk_aversion * (s @ (w - h))
 
+    start = None if x0 is None else x0.reindex(mu.index).fillna(0.0).values
     weights = _solve(objective, len(m), max_weight, esg_scores, min_esg, jac=gradient,
-                     groups=_groups(mu.index, buckets, bucket_bounds))
+                     groups=_groups(mu.index, buckets, bucket_bounds), x0=start)
     return pd.Series(weights, index=mu.index)
 
 

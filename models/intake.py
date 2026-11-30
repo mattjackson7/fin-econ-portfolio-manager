@@ -24,7 +24,9 @@ CATEGORIES = sorted({c for _, _, c in CATEGORY_RULES})
 BUCKET_NAMES = ("equity", "bonds", "real_assets")
 
 # ---- POLICY: how answers become optimizer inputs. Change them here, nowhere else. ----
-ESG_MIN_SHARE = {"none": 0.0, "prefer": 0.25, "require": 0.5}  # minimum share in ESG funds
+# minimum portfolio-average ESG score (1-100): "prefer" = the median fund (75), "require" = about
+# the top quarter of funds (80). Funds without a score count at the median (see portfolio.py).
+ESG_MIN_SCORE = {"none": None, "prefer": 75.0, "require": 80.0}
 INSTITUTION_TOLERANCE = {"low": 3.0, "medium": 5.5, "high": 8.0}  # committee risk level -> 1-10
 
 
@@ -121,9 +123,9 @@ FIELDS = [
     Field("policy_ranges", "ranges", "Does the investment policy set min/max shares for equity, bonds "
           "or real assets?", ("institution",), required=False, default={}),
     # everyone
-    Field("esg_preference", "choice", "Do you want to invest in ESG (environmental, social, governance) "
-          "funds: no preference, prefer them, or require them?", CLIENT_TYPES, required=False,
-          default="none", choices=tuple(ESG_MIN_SHARE)),
+    Field("esg_preference", "choice", "How much does ESG (environmental, social, governance) matter to "
+          "you: no preference, prefer high ESG ratings, or require them?", CLIENT_TYPES, required=False,
+          default="none", choices=tuple(ESG_MIN_SCORE)),
     Field("excluded_categories", "categories", "Are there any kinds of investments you want to avoid?",
           CLIENT_TYPES, required=False, default=[], choices=tuple(CATEGORIES)),
 ]
@@ -306,7 +308,7 @@ def to_profile(intake: dict, universe, name: str = "Client"):
     gaps = missing(intake, include_optional=False)
     if gaps:
         raise ValueError(f"Intake incomplete, still need: {[f.name for f in gaps]}")
-    esg = ESG_MIN_SHARE[_value(intake, "esg_preference")]
+    esg = ESG_MIN_SCORE[_value(intake, "esg_preference")]
     excluded = _excluded_tickers(intake, universe)
 
     if intake["client_type"] == "individual":
@@ -320,7 +322,7 @@ def to_profile(intake: dict, universe, name: str = "Client"):
             risk_tolerance=risk_score(intake["risk_answers"]), goals=goals,
             annual_savings=_value(intake, "annual_savings"),
             savings_until_age=intake.get("savings_until_age") or age,
-            min_esg_share=esg, excluded_tickers=excluded,
+            min_esg_score=esg, excluded_tickers=excluded,
         )
     kind = intake["institution_kind"]
     return InstitutionalProfile(
@@ -329,7 +331,7 @@ def to_profile(intake: dict, universe, name: str = "Client"):
         liabilities=_goals(intake.get("liabilities")),
         spending_rate=intake.get("spending_rate") or 0.0,
         policy_ranges={b: tuple(r) for b, r in _value(intake, "policy_ranges").items()},
-        min_esg_share=esg, excluded_tickers=excluded,
+        min_esg_score=esg, excluded_tickers=excluded,
     )
 
 

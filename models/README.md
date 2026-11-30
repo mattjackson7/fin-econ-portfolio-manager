@@ -12,6 +12,7 @@
 | `optimizer.py` | Mean-variance (optionally vs. liabilities) and minimum-variance with weight cap, ESG minimum and asset-class bounds | [Name] |
 | `benchmarks.py` | Equal weight, 60/40, Markowitz, minimum variance | [Name] |
 | `backtest.py` | Walk-forward backtest with transaction costs and no look-ahead | [Name] |
+| `macro.py` | Link to the Fed project: each fund's sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the impact of Fed scenarios on a client's portfolio | [Name] |
 | `evaluate.py` | Runs many backtests (in parallel), summary tables, crisis stress tests, and what rebalancing added vs. holding still | [Name] |
 | `metrics.py` | Return, volatility, Sharpe, max drawdown, CVaR | [Name] |
 

@@ -1,0 +1,26 @@
+Scenario,Client,Portfolio,from policy_rate,from yield_10y,from inflation,from unemployment
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),Young professional,-0.08065938286341864,-0.08065938286341864,0.0,0.0,0.0
+Surprise 1-point rate hike,Young professional,-0.04157700147598899,-0.04157700147598899,0.0,0.0,0.0
+Surprise 1-point rate cut,Young professional,0.04157700147598899,0.04157700147598899,-0.0,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),Young professional,0.0,-0.0,-0.0,0.0,0.0
+Inflation 2 points higher than expected,Young professional,0.0,-0.0,0.0,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),Near-retiree,-0.03323897136249648,-0.026913442994867188,-0.006325528367629293,-0.0,0.0
+Surprise 1-point rate hike,Near-retiree,-0.01713349039303942,-0.013872908760240816,-0.0032605816327986037,-0.0,0.0
+Surprise 1-point rate cut,Near-retiree,0.01713349039303942,0.013872908760240816,0.0032605816327986037,-0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),Near-retiree,0.003464367984848517,-0.0,0.003464367984848517,-0.0,0.0
+Inflation 2 points higher than expected,Near-retiree,-0.0027111000591376498,-0.0,-0.0,-0.0027111000591376498,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),ESG-focused investor,-0.066648003517654,-0.05728703505717027,-0.00936096846048373,0.0,0.0
+Surprise 1-point rate hike,ESG-focused investor,-0.034354640988481434,-0.029529399514005288,-0.0048252414744761486,0.0,0.0
+Surprise 1-point rate cut,ESG-focused investor,0.034354640988481434,0.029529399514005288,0.0048252414744761486,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),ESG-focused investor,0.005126819066630908,-0.0,0.005126819066630908,0.0,0.0
+Inflation 2 points higher than expected,ESG-focused investor,0.0,-0.0,-0.0,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),Regional pension plan,-0.0704930056250504,-0.036882797208529404,-0.033610208416521,0.0,0.0
+Surprise 1-point rate hike,Regional pension plan,-0.036336600837654845,-0.019011751138417216,-0.017324849699237626,0.0,0.0
+Surprise 1-point rate cut,Regional pension plan,0.036336600837654845,0.019011751138417216,0.017324849699237626,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),Regional pension plan,0.01840765280543998,-0.0,0.01840765280543998,0.0,0.0
+Inflation 2 points higher than expected,Regional pension plan,0.0,-0.0,-0.0,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),University endowment,-0.07795269349059697,-0.06923700241859561,-0.008715691072001354,0.0,0.0
+Surprise 1-point rate hike,University endowment,-0.04018180076834894,-0.035689176504430715,-0.004492624263918223,0.0,0.0
+Surprise 1-point rate cut,University endowment,0.04018180076834894,0.035689176504430715,0.004492624263918223,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),University endowment,0.004773413280413112,-0.0,0.004773413280413112,0.0,0.0
+Inflation 2 points higher than expected,University endowment,0.0,-0.0,-0.0,0.0,0.0

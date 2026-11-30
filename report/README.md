@@ -26,6 +26,20 @@ Start date: 2007 for everyone, the first year bond, gold and real-estate funds a
 
 Reading the pension: it holds long bonds on purpose to match its liabilities, so its raw return in 2022 looks bad even though its liabilities fell too. Judge it on assets minus liabilities, not raw return.
 
+## Link to the Federal Reserve project
+
+`python3 report/fed_link.py` (under a minute) writes `report/results/fed_link.md` and CSVs: every fund's estimated sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the immediate impact on each client of Fed scenarios, including the Fed project's rule replacing today's policy rate (3.67% -> 5.61%). Method and its three channels are explained at the top of `models/macro.py`:
+
+1. Rates -> bond funds: regression on quarterly FRED data. The 10-year sensitivities match each fund's duration (TLT about -15.5% per point, IEF -7.4%).
+2. Rate surprises -> stocks and real assets: Bernanke and Kuttner (2005), about -4% per surprise 1-point hike, scaled by each fund's market beta. (Our own regression can't be used for stocks: yields and stocks both rise when the economy is strong, so it shows stocks gaining when yields rise.)
+3. Inflation and unemployment: regression, only where statistically reliable.
+
+The 10-year yield's response to the policy rate (0.32) and to QE (0.034 per % of GDP) are the Fed project's own estimates, so both projects translate a scenario the same way.
+
+Limitations to state: effects are immediate, linear and one-quarter, not forecasts; QE only works through bond yields here (its effect on stocks is not modelled); few funds have a reliable link to inflation; for the pension, rising yields also shrink its liabilities, which these numbers leave out.
+
+Reference: Bernanke, B. and Kuttner, K. (2005). What explains the stock market's reaction to Federal Reserve policy? Journal of Finance.
+
 ## Rules
 
 - Save every figure as a file in `report/figures/` with a descriptive name (for example `efficient_frontier.png`).

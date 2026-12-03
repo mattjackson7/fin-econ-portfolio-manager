@@ -21,6 +21,7 @@ Figures, tables, and text for the final written report.
 - `crises.csv`: each strategy in the 2008, 2020 and 2022 market falls (loss, worst drop, days to recover)
 - `rebalancing_effect.csv`: what rebalancing during and after each crisis added versus holding still
 - `growth_of_1_dollar.csv`: daily value of $1 for each strategy, for charts
+- `monthly_vs_shock_aware.csv`, `trades_by_reason.csv`: each client with monthly rebalancing vs the shock-aware setting (quarterly review, immediate review after a 10% fall, trade back when 5% has drifted), and how often each traded and why
 
 Start date: 2007 for everyone, the first year bond, gold and real-estate funds all have two years of data. Rerun after changing data or models, and commit the results so the report and dashboard match.
 

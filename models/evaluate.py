@@ -4,10 +4,14 @@
     summary_table(results)        # return, volatility, Sharpe, drawdown, CVaR, turnover, funds held
     crisis_table(results)         # how each strategy did in each crisis below
     rebalancing_table(results, returns)   # what rebalancing added vs. holding still in each crisis
+    trades_table(results)         # how often each strategy traded, and why
+
+A strategy can also be given as (strategy, {walk_forward options}) to run it with its own
+settings, e.g. (strat, {"drift_threshold": 0.05, "shock_threshold": 0.10}).
 """
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -29,6 +33,7 @@ class Backtest:
     returns: pd.Series  # daily portfolio returns, net of costs
     targets: pd.DataFrame  # target weights at each rebalance
     turnover: pd.Series
+    reasons: pd.Series = field(default_factory=lambda: pd.Series(dtype=str))  # why each trade happened
 
 
 # ---- Running ----
@@ -37,15 +42,22 @@ _JOBS = {}  # filled before forking worker processes, so strategies need not be 
 
 def _run(name):
     returns, strategy, kwargs = _JOBS[name]
-    return name, Backtest(*walk_forward(returns, strategy, **kwargs))
+    log = []
+    port, targets, turnover = walk_forward(returns, strategy, reasons=log, **kwargs)
+    why = pd.Series(dict(log), dtype=str, name="reason")
+    return name, Backtest(port, targets, turnover, why)
 
 
 def run_backtests(returns: pd.DataFrame, strategies: dict, parallel: bool = True, **kwargs) -> dict:
-    """Takes daily fund returns and {name: strategy}; returns {name: Backtest}. Extra keyword
-    arguments (start, lookback, rebalance_every, cost_bps) go to walk_forward. Runs in parallel
-    worker processes where the system supports it (Linux, e.g. Codespaces)."""
+    """Takes daily fund returns and {name: strategy or (strategy, options)}; returns
+    {name: Backtest}. Extra keyword arguments (start, lookback, rebalance_every, cost_bps,
+    drift_threshold, shock_threshold) go to walk_forward for every strategy; a strategy's own
+    options override them. Runs in parallel worker processes where the system supports it
+    (Linux, e.g. Codespaces)."""
     _JOBS.clear()
-    _JOBS.update({name: (returns, s, kwargs) for name, s in strategies.items()})
+    for name, s in strategies.items():
+        strategy, own = s if isinstance(s, tuple) else (s, {})
+        _JOBS[name] = (returns, strategy, {**kwargs, **own})
     names = list(strategies)
     if parallel and "fork" in mp.get_all_start_methods() and len(names) > 1:
         with ProcessPoolExecutor(mp_context=mp.get_context("fork")) as pool:
@@ -57,14 +69,18 @@ def run_backtests(returns: pd.DataFrame, strategies: dict, parallel: bool = True
 
 # ---- Summaries ----
 def summary_table(results: dict, start=None, end=None) -> pd.DataFrame:
-    """Takes {name: Backtest} and an optional period; returns one row per strategy:
-    the performance_summary statistics plus average turnover per rebalance and funds held."""
+    """Takes {name: Backtest} and an optional period; returns one row per strategy: the
+    performance_summary statistics, plus trades and turnover per year (the first purchase not
+    counted; turnover = share of the portfolio traded) and the average number of funds held."""
     rows = {}
     for name, bt in results.items():
         r = bt.returns.loc[start:end]
         stats = performance_summary(r)
         t = bt.targets.loc[r.index.min():r.index.max()]
-        stats["Turnover per rebalance"] = bt.turnover.loc[t.index].iloc[1:].mean() if len(t) > 1 else np.nan
+        years = len(r) / 252
+        later = bt.turnover.loc[t.index].iloc[1:]
+        stats["Trades per year"] = len(later) / years
+        stats["Turnover per year"] = later.sum() / years
         stats["Funds held (avg)"] = (t > 1e-6).sum(axis=1).mean()
         rows[name] = stats
     return pd.DataFrame(rows).T.rename_axis("Strategy")
@@ -131,6 +147,13 @@ def rebalancing_table(results: dict, returns: pd.DataFrame, crises=CRISES,
             rows.append({"Crisis": crisis, "Strategy": name, "With rebalancing": strat,
                          "Holding still": still, "Rebalancing added": strat - still})
     return pd.DataFrame(rows).set_index(["Crisis", "Strategy"])
+
+
+def trades_table(results: dict) -> pd.DataFrame:
+    """Takes {name: Backtest}; returns how many trades each strategy made for each reason
+    (scheduled review, shock review, drift rebalance), including the first purchase."""
+    counts = {n: bt.reasons.value_counts() for n, bt in results.items()}
+    return pd.DataFrame(counts).T.fillna(0).astype(int).rename_axis("Strategy")
 
 
 def wealth_curves(results: dict, start=None) -> pd.DataFrame:

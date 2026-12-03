@@ -15,11 +15,20 @@ An automated portfolio manager that turns a client's profile (wealth, risk toler
 ## Project layout
 
 - `app/` Streamlit dashboard. `Home.py` is the entry page. To add pages, create `app/pages/` and put one file per page in it.
-- `models/` Clients, estimation, optimizer, benchmarks, backtest, metrics. See `models/README.md`.
-- `data/` Fund universe (`universe.csv`), the download script, and the shared price file.
-- `tests/` Automated checks for the model code.
-- `report/` Figures and text for the written report.
+- `models/` Client intake and profiles, policy rules, fund universe, estimation, optimizer, portfolio construction, benchmarks, backtest, evaluation, metrics, and the link to the Fed project. See `models/README.md`.
+- `data/` Fund data from Bloomberg, the generated fund list (`universe.csv`), prices (`prices.csv`), U.S. macro data (`macro.csv`) and the scripts that build them. See `data/README.md`.
+- `tests/` Automated checks for the model code (`python3 -m pytest`).
+- `report/` Scripts that produce the result tables (`run_backtests.py`, `fed_link.py`), the results in `report/results/`, and figures and text for the written report.
 - `.devcontainer/` Settings that set up the Codespace automatically.
+
+## How the manager works
+
+1. **Intake.** The client's answers (age, savings, goals, risk questions, ESG preference, exclusions) are stored as the variables in `models/intake.py`.
+2. **Profile and rules.** `models/spec.py` turns them into a `PortfolioSpec`: risk aversion (from the risk questions, lowered if the goals can't afford a large loss), asset-class limits (equity capped by the time until the money is needed), single-fund cap, ESG minimum score and exclusions. Each rule records a one-sentence reason.
+3. **Portfolio.** `models/portfolio.py` estimates risk (Ledoit-Wolf covariance) and expected returns (equilibrium returns: those that make a standard 60/35/5 portfolio optimal), then solves mean-variance under the client's limits. Duplicate funds are skipped and positions under 2% dropped. The result comes with an explanation of which limits shaped it.
+4. **Rebalancing.** In the shock-aware setting the manager reviews each portfolio every quarter, and also immediately when it has fallen 10% since the last review (a market shock), and trades back to target if 5% of it has drifted. `models/backtest.py` supports this and plain calendar rebalancing.
+5. **Evaluation.** Backtests from 2007 against 60/40, equal weight, minimum variance and Markowitz, plus the 2008, 2020 and 2022 crises (`report/run_backtests.py`).
+6. **Link to the Fed project.** Each fund's sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the immediate effect of Fed scenarios on each client (`models/macro.py`, `report/fed_link.py`).
 
 ## Getting started (Codespaces)
 
@@ -45,9 +54,48 @@ Do this before you start working and again before you close the Codespace.
 
 ## Function conventions
 
-A strategy is a function that takes a DataFrame of daily returns (the past window only) and returns target weights as a `pd.Series` indexed by fund ticker, long-only and summing to 1. Benchmarks and the AI manager all follow this shape, so `models/backtest.py` can run any of them. Expected returns and covariances passed to the optimizer must be annualized.
+Every function has a docstring saying what it takes and returns; the ones below are the ones the dashboard and the chat need.
 
-[Update this section as the team agrees on signatures.]
+**A strategy** takes a DataFrame of daily returns (the past window only) and returns target weights as a `pd.Series` indexed by ticker, long-only and summing to 1. Client portfolios (`make_client_strategy`) and all benchmarks follow this shape, so `walk_forward` can backtest any of them. Expected returns and covariances given to the optimizer are annualized; weights and returns are fractions (0.05 = 5%).
+
+**Building a client's portfolio** (what a dashboard page does):
+
+```python
+import pandas as pd
+from models.estimation import daily_returns
+from models.intake import new_intake, set_values, missing, summary, to_profile
+from models.portfolio import build_portfolio
+from models.spec import profile_to_spec
+from models.universe import load_universe
+
+universe = load_universe()
+prices = pd.read_csv("data/prices.csv", index_col=0, parse_dates=True)
+recent = daily_returns(prices).iloc[-504:]          # last two years
+
+intake = new_intake("individual")                  # or "institution"
+errors = set_values(intake, {"age": 32, "investable_assets": 120_000})   # [] if all valid
+next_question = missing(intake)                     # unanswered variables, most important first
+profile = to_profile(intake, universe)              # once nothing required is missing
+spec = profile_to_spec(profile)                     # spec.reasons: why each rule was set
+result = build_portfolio(recent, universe, spec)    # result.weights, result.explanation
+```
+
+| Function | Takes | Returns |
+| --- | --- | --- |
+| `intake.new_intake(kind)` | `"individual"` or `"institution"` | empty intake (dict) |
+| `intake.set_values(intake, updates)` | intake, `{variable: value}` | list of readable errors (valid values are stored) |
+| `intake.missing(intake)` | intake | unanswered variables in asking order |
+| `intake.summary(intake)` | intake | one line per variable, for the client to confirm |
+| `intake.json_schema(kind)` | client type | JSON Schema of all variables (for the chat's tool) |
+| `intake.to_profile(intake, universe)` | complete intake, universe | `IndividualProfile` / `InstitutionalProfile` |
+| `spec.profile_to_spec(profile)` | profile | `PortfolioSpec` (optimizer inputs + reasons + stats) |
+| `portfolio.build_portfolio(returns, universe, spec)` | daily returns, universe, spec | `PortfolioResult`: weights, expected returns, explanation |
+| `portfolio.make_client_strategy(universe, spec)` | universe, spec | a strategy for `walk_forward` |
+| `backtest.walk_forward(returns, strategy, ...)` | returns, strategy, schedule and trigger options | daily portfolio returns, targets, turnover |
+| `evaluate.run_backtests(returns, strategies, ...)` | returns, `{name: strategy}` | `{name: Backtest}` (also the reason for every trade) |
+| `macro.scenario_impact(betas, weights, shock)` | fund sensitivities, weights, `fed_scenario(...)` | portfolio and fund effects + explanation |
+
+**For the dashboard:** building one portfolio takes under a second, so do it live (wrap data loading in `st.cache_data`). A full backtest takes a minute or more per client, so charts of past performance should read the saved files in `report/results/` (for example `growth_of_1_dollar.csv`, `crises.csv`, `fed_scenarios.csv`) rather than run backtests on the page.
 
 ## Planned: portfolio chat assistant
 
@@ -59,8 +107,13 @@ The idea is a small chat panel in the dashboard, connected to the Claude API, wh
 - **It explains; it does not decide.** The portfolio always comes from our models. The assistant is given the client's profile, `PortfolioSpec` (including `spec.reasons`) and the explanation from `build_portfolio`, and answers from those. It should not invent its own allocations or recommend specific trades.
 - **What-if questions call our code.** If we let it change inputs (retirement age, risk tolerance, goals), it should re-run `profile_to_spec` and `build_portfolio` through tool use, so every number it quotes comes from the model.
 - **API key.** Each person keeps the key in `.streamlit/secrets.toml` (already ignored by git) or the `ANTHROPIC_API_KEY` environment variable. Never commit it. Agree as a team whose key is used and set a spending limit on it.
+- **Decided:** the chat asks the risk questions; our code scores them.
 - **Open questions:** who builds it; whether it can run what-ifs or only explain; how it is presented in the report (it is a front end to the model, not part of the "AI" that makes decisions).
 
 ## Data
 
-Prices come from Yahoo Finance through the `yfinance` package, adjusted for dividends and splits. The shared file `data/prices.csv` is committed so nobody has to download it. See `data/README.md`.
+- **Funds:** 81 ETFs from a Bloomberg export (`data/ETF data.csv`), turned into `data/universe.csv` by `data/build_universe.py` (asset class, category, ESG score, duplicates). 65 are used after removing duplicates.
+- **Prices:** Yahoo Finance through `yfinance`, adjusted for dividends and splits, 2000 to now (`data/load_prices.py`).
+- **Macro:** FRED series shared with the Fed project (`data/load_macro.py`).
+
+All data files are committed so nobody has to download them. To add funds or refresh data, see `data/README.md`.

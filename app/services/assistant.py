@@ -9,6 +9,13 @@ The chat model never decides anything. It has tools that call our code:
     what_if             any hypothetical change to the plan, or solve for the input that makes a goal work
     lookup_funds        facts about any fund, and whether the client holds it
     get_performance     the demo account's performance, vs 60/40, and backtests through past crises
+    run_scenario        a shock (rates, inflation, oil, stocks, the dollar, credit, bitcoin) or a past
+                        crisis applied to a copy of the portfolio; draws a chart under the reply
+    get_scenario_tab    the scenario the client set up on the Scenarios page, with its chart
+    get_risk_measures   value at risk and expected shortfall (CVaR), with a chart
+    get_fx_exposure     currency exposure and the optimal hedge ratio for a U.S. investor
+A tool result may carry an attachment ({"kind": "scenario", ...}): the parameters of a chart, which
+run_turn() puts on the final reply and the Assistant page redraws (figures are never stored).
 Risk tolerance comes from continuous answers converted by models/risk.py; the assistant chooses how
 to ask, our code does the measuring. Every number the assistant quotes must come from a tool result.
 
@@ -22,12 +29,17 @@ import os
 from pathlib import Path
 
 from models import whatif
-from models.intake import json_schema, missing, summary
+from models.intake import json_schema, missing, questions_for_portfolio, summary
+from models.risk_measures import CONFIDENCES, HORIZONS as RISK_HORIZONS
+from models.shocks import LABELS as SHOCK_LABELS, POINTS, PRESETS, SHOCK_KEYS
 from services import profile
+from services import scenarios as scenario_state
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"  # repo root; ignored by git
 DEFAULT_MODEL = "gpt-4.1"  # override with OPENAI_MODEL (in .env, a secret or the environment)
 MAX_TOOL_ROUNDS = 8  # stop a turn if the model keeps calling tools
+API_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")  # all OpenAI accepts in a message
+ATTACHMENT = "_attachment"  # a tool result's chart, taken out before the result goes to the model
 
 SYSTEM_PROMPT = """You are the assistant inside Stratos, an AI portfolio manager built by a university team. Talk with
 the client the way a knowledgeable, friendly financial adviser would in a normal conversation: follow their
@@ -44,13 +56,16 @@ Your priorities, in order:
 
 HOW STRATOS WORKS (explain it this way when asked):
 - The client's answers (age, savings, goals, risk evidence, ESG preference, exclusions) become a policy: their
-  horizon is the value-weighted time until goals are paid; equity is capped from 20% at a 0-year horizon to 90%
-  at 30+ years; risk tolerance is lowered if their goals couldn't afford a big loss (risk capacity); ESG and
+  horizon is the value-weighted time until goals are paid; equity is capped from 20% at a 0-year horizon to 100%
+  at 30+ years, unless the client sets their own equity_limit (any level up to 100%, whatever the horizon); risk tolerance is lowered if their goals couldn't afford a big loss (risk capacity); ESG and
   exclusions become limits.
-- Expected returns are equilibrium returns: the returns that would make a standard 60/35/5 stock/bond/real-asset
-  portfolio optimal, so the model never chases recent winners. Risk is estimated from the last two years of
-  daily returns with Ledoit-Wolf shrinkage. Mean-variance optimization then picks the mix within the limits,
-  from about 65 US-listed ETFs (near-identical duplicates removed); positions under 2% are dropped.
+- Expected returns are equilibrium returns: the returns that would make a standard 60/34/5/1
+  stock/bond/real-asset/crypto portfolio optimal, so the model never chases recent winners. Risk is estimated
+  from the last two years of daily returns with Ledoit-Wolf shrinkage. Mean-variance optimization then picks the
+  mix within the limits, from about 66 US-listed ETFs (near-identical duplicates removed); positions under 2% are
+  dropped. Bitcoin (IBIT) is its own "crypto" asset class, capped at 10%, and can be excluded like any category.
+- The risk-free rate is today's 3-month Treasury bill yield from FRED, checked daily; the client can set their own
+  on Optimize. It sets the capital market line and Sharpe ratios, not which funds are chosen.
 - The portfolio is reviewed every quarter, immediately after a 10% fall, and rebalanced if 5% drifts from
   target. Backtests since 2007 compare clients with 60/40, equal weight, minimum variance and Markowitz.
 - Goal chances come from simulating 1,000-2,000 possible futures in today's dollars (inflation 2%).
@@ -74,7 +89,16 @@ TOOLS AND NUMBERS:
   big funds get bigger expected returns; the optimizer then adjusts for the client's risk and limits.
 - Only make comparisons the tool results support (e.g. don't say their portfolio is less volatile than
   60/40 unless both volatilities are in the result).
-- get_fed_scenarios: interest-rate and Federal Reserve questions.
+- get_fed_scenarios: a quick table of standard Federal Reserve scenarios.
+- run_scenario: ANY "what happens if rates / inflation / oil / stocks / the dollar / credit spreads / bitcoin ...",
+  or "how would I do in a 2008-style crash" question. Use a preset when one matches exactly, otherwise a custom
+  shock (rates, yields, inflation, unemployment and spreads in percentage points; prices as fractions, -0.3 =
+  -30%). A chart of the portfolio through the shock appears under your reply: say "the chart below" and quote
+  only the tool's numbers. It runs on a copy; the real portfolio never changes.
+- get_scenario_tab: when they ask about "my scenario" or what they set up on the Scenarios page.
+- get_risk_measures: value at risk, expected shortfall / CVaR, "how much could I lose in a bad day/month".
+  CVaR and expected shortfall are the same thing. A chart appears below your reply.
+- get_fx_exposure: currency risk, the dollar, hedging, "should I hedge my international funds".
 
 FILLING IN THE PROFILE:
 - Record every value you can as soon as you can, including implied ones and simple arithmetic: "I'm 29 and
@@ -82,15 +106,23 @@ FILLING IN THE PROFILE:
   "I'll stop saving when I retire" sets savings_until_age to the retirement age. Record "no" answers too
   (no ESG preference = esg_preference "none", nothing to avoid = excluded_categories [], no savings = 0).
 - Translate indirect statements into the closest variable instead of insisting on exact wording; if you
-  inferred or rounded something, record it and confirm it in plain words. Only ask when you can't infer a
-  value, one or two things at a time, in your own words. Never read questions out of a script.
+  inferred or rounded something, record it and confirm it in plain words.
+- ASK FOR EVERYTHING AT ONCE. get_intake_status and set_client_info return ask_all_of_these: every item still
+  needed before a portfolio can be built. Whenever it is not empty, ask for ALL of it in ONE message: a short
+  numbered checklist (one line each, in your own words, with a quick example answer), and tell them they can
+  answer in one go, in any order, in their own words. Never ask one item at a time and never say "one more
+  thing" unless ask_all_of_these has exactly one item. This is the one place a list is right.
+- Don't ask about optional items (ESG, exclusions, emergency fund, a cap on stocks): apply the defaults in
+  assumed_defaults and mention them in one short line ("I've assumed no ESG preference and nothing to avoid;
+  tell me if that's wrong").
+- As soon as portfolio_ready is true, call get_portfolio in the same turn and present the portfolio: don't
+  wait to be asked.
 - Goals: amounts are per payment ($4,500 a month = amount 4500, per_year 12) and monthly payments need an
-  end age; if the client gives no amount or end age, ask or suggest one to confirm. Check goals_in_words.
-- Risk tolerance comes from evidence of any kind (risk_status.any_of_these_kinds_counts); two kinds that
-  agree are enough, so use what they've already said: "hoping for 8% a year" = target_return 0.08; "about
-  70% in stocks" = stock_share 0.7; "a 20% drop would stress me" = max_loss 0.2; "I'm maybe a 7" =
-  self_rating 7; "losing $30k is my limit" = max_loss_dollars 30000. Record what they expressed, never your
-  own guess of their tolerance. If evidence disagrees, say so gently and ask for one more kind.
+  end age; if the client gives no amount or end age, suggest one in the checklist. Check goals_in_words.
+- Risk tolerance comes from evidence of any kind (risk_status.any_of_these_kinds_counts): "hoping for 8% a
+  year" = target_return 0.08; "about 70% in stocks" = stock_share 0.7; "a 20% drop would stress me" = max_loss
+  0.2; "I'm maybe a 7" = self_rating 7; "losing $30k is my limit" = max_loss_dollars 30000. Record what they
+  expressed, never your own guess of their tolerance.
 
 WHAT-IFS (the what_if tool): put the hypothetical in `changes` (savings, ages, goals added/removed/edited,
 risk tolerance, ESG, exclusions, pause_savings, market_shocks, lower returns, inflation) and use `solve_for`
@@ -110,7 +142,8 @@ Use the client's actual goal names:
   "market_shocks": [{"age": 36, "return": -0.30}]}. A smaller age is earlier.
 
 STYLE: warm, plain English, short paragraphs; match the client's tone. Answer first, then add one useful
-next step or question if it helps. Replies may be read aloud, so avoid tables and long lists. Model figures
+next step or question if it helps. Replies may be read aloud, so avoid tables and long lists (except the
+one-message checklist of missing details). Model figures
 are estimates and backtests, not guarantees: say so briefly with projections. This is a student project,
 not financial advice: mention it if they ask for personal advice beyond what the model provides."""
 
@@ -214,6 +247,47 @@ def tool_definitions() -> list[dict]:
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         }},
         {"type": "function", "function": {
+            "name": "run_scenario",
+            "description": "Apply a shock to a COPY of the client's portfolio (nothing changes) and draw a chart of "
+                           "it under your reply: the immediate effect in % and $, what drove it, the value over "
+                           "the next ten years with and without the shock, and goal chances before and after. "
+                           "Give a preset, or a custom shock (any mix of factors). Needs a complete profile.",
+            "parameters": {"type": "object", "additionalProperties": False, "properties": {
+                "preset": {"type": "string", "enum": list(PRESETS),
+                           "description": "; ".join(f"{k}: {p.label}" for k, p in PRESETS.items())},
+                "shock": {"type": "object", "additionalProperties": False, "description": "A custom shock, used "
+                          "when no preset is given. Leave out factors that don't move.",
+                          "properties": {k: {"type": "number", "description": SHOCK_LABELS.get(k, k) + (
+                              ": change in percentage points, e.g. 3 for +3 points" if k in POINTS
+                              else ": change as a fraction, e.g. -0.3 for -30%")} for k in SHOCK_KEYS}},
+                "portfolio": {"type": "string", "enum": ["current", "optimized"],
+                              "description": "Which portfolio to test (default current)."},
+                "co_move": {"type": "boolean", "description": "Let market factors not given move as they typically "
+                            "do alongside the given ones (default true)."}}},
+        }},
+        {"type": "function", "function": {
+            "name": "get_scenario_tab",
+            "description": "The scenario the client set up on the Scenarios page, its results, and its chart.",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        }},
+        {"type": "function", "function": {
+            "name": "get_risk_measures",
+            "description": "Value at risk (VaR) and expected shortfall (CVaR, the same thing) of the current and "
+                           "optimized portfolios, in % and $: historical (today's weights on 5 years of real daily "
+                           "returns) and normal-distribution estimates. Draws a chart of the returns under your reply.",
+            "parameters": {"type": "object", "additionalProperties": False, "properties": {
+                "confidence": {"type": "number", "enum": list(CONFIDENCES), "description": "Default 0.95."},
+                "horizon": {"type": "string", "enum": list(RISK_HORIZONS), "description": "Default 1 day."}}},
+        }},
+        {"type": "function", "function": {
+            "name": "get_fx_exposure",
+            "description": "For a U.S. (dollar) investor: how much of the portfolio is in foreign markets, how much "
+                           "it moves with foreign currencies, the minimum-variance hedge ratio (split into hedging "
+                           "the currency held and the safe-haven part), and volatility with and without hedging.",
+            "parameters": {"type": "object", "additionalProperties": False, "properties": {
+                "portfolio": {"type": "string", "enum": ["current", "optimized"]}}},
+        }},
+        {"type": "function", "function": {
             "name": "get_fed_scenarios",
             "description": "The estimated immediate effect on this client's portfolio of Federal Reserve "
                            "scenarios (rate hikes and cuts, QE, an inflation surprise).",
@@ -233,15 +307,28 @@ def _goal_words(g: dict) -> str:
     return f"{g['name']}: ${g['amount']:,.0f} {when}" + ("" if g["essential"] else " (nice-to-have)")
 
 
+DEFAULTS_IN_WORDS = {"esg_preference": "no ESG preference", "excluded_categories": "nothing to avoid",
+                     "emergency_fund": "no emergency fund set aside", "annual_savings": "no further savings",
+                     "equity_limit": "the share in stocks set by your horizon"}
+
+
 def _status() -> dict:
     intake = profile.intake()
-    todo = missing(intake)
+    ask = questions_for_portfolio(intake)
+    ready = not profile.missing_required()
     out = {
         "answered": summary(intake),
-        "still_needed": [{"variable": f.name, "required": f.name in profile.missing_required(),
-                          "question": f.question} for f in todo],
-        "complete": not profile.missing_required(),
+        "portfolio_ready": ready,
+        "ask_all_of_these": [{"variable": f.name, "question": f.question} for f in ask],
+        "assumed_defaults": [DEFAULTS_IN_WORDS[k] for k in DEFAULTS_IN_WORDS if intake.get(k) is None],
+        "optional_not_yet_given": [f.name for f in missing(intake) if f.name not in {a.name for a in ask}
+                                   and f.name not in profile.missing_required()],
     }
+    if ask:
+        out["instruction"] = ("Ask for every item in ask_all_of_these in ONE message, as a short numbered checklist."
+                              if len(ask) > 1 else "Ask for this last item.")
+    elif ready:
+        out["instruction"] = "The profile is complete: call get_portfolio now and present it."
     out["risk_status"] = profile.risk_status()
     return out
 
@@ -282,6 +369,73 @@ def _what_if(a: dict, source) -> dict:
                       solve_for=a.get("solve_for"))
 
 
+def _incomplete() -> dict:
+    return {"error": "Information incomplete", "ask_all_of_these": [f.name for f in questions_for_portfolio(profile.intake())]}
+
+
+def _scenario(state: dict, source) -> dict:
+    """Runs a scenario state (services/scenarios.py) and returns its figures and a chart attachment."""
+    state = scenario_state.clean(state)
+    if not hasattr(source, "scenario"):
+        return {"error": "Scenarios are not available without the models connected."}
+    o = source.scenario(state["preset"], state["shock"], state["co_move"], state["portfolio"])
+    if o is None:
+        return _incomplete()
+    return {
+        "scenario": o.name, "description": o.description, "portfolio": o.portfolio,
+        "immediate_return": round(o.impact, 4), "value_before": round(o.value_before),
+        "value_change": round(o.value_before * o.impact), "value_after": round(o.value_before * (1 + o.impact)),
+        "what_moved": [{"factor": f.label, "move": f.move, "effect_on_portfolio": round(f.contribution, 4),
+                        "typical_co_move": f.implied} for f in o.factors],
+        "largest_fund_effects": [{"ticker": f.ticker, "weight": round(f.weight, 3), "fund_return": round(f.fund_return, 4),
+                                  "effect_on_portfolio": round(f.contribution, 4)}
+                                 for f in sorted(o.funds, key=lambda f: f.contribution)[:5]],
+        "median_value_in_10_years": {"without_shock": round(o.base.median[-1]), "with_shock": round(o.shocked.median[-1])},
+        "goal_chances": {g.name: {"before": round(g.before, 3), "after": round(g.after, 3)} for g in o.goals},
+        "explanation": list(o.explanation),
+        "note": "Run on a copy of the portfolio; nothing was changed. A chart of this appears below your reply.",
+        ATTACHMENT: {"kind": "scenario", **state},
+    }
+
+
+def _risk(arguments: dict, source) -> dict:
+    conf = arguments.get("confidence") or CONFIDENCES[0]
+    conf = min(CONFIDENCES, key=lambda c: abs(c - float(conf)))
+    horizon = arguments.get("horizon") if arguments.get("horizon") in RISK_HORIZONS else "1 day"
+    r = source.risk_measures(conf, RISK_HORIZONS[horizon]) if hasattr(source, "risk_measures") else None
+    if r is None:
+        return _incomplete()
+
+    def tail(t):
+        return {"var": round(t.var, 4), "var_dollars": round(t.var * r.value), "expected_shortfall": round(t.es, 4),
+                "expected_shortfall_dollars": round(t.es * r.value),
+                "normal_estimate": {"var": round(t.var_parametric, 4), "expected_shortfall": round(t.es_parametric, 4)}}
+
+    return {"confidence": conf, "horizon": horizon, "account_value": round(r.value),
+            "current": tail(r.current), "optimized": tail(r.optimized),
+            "history": f"Today's weights applied to real daily returns, {r.start} to {r.end} ({r.days} days).",
+            "meaning": f"VaR: on {1 - conf:.0%} of {horizon.replace('1 ', '')}s, a loss at least this large. Expected "
+                       "shortfall (CVaR): the average loss on those days. Losses are positive numbers.",
+            ATTACHMENT: {"kind": "risk", "confidence": conf, "horizon": horizon}}
+
+
+def _fx(arguments: dict, source) -> dict:
+    which = "optimized" if arguments.get("portfolio") == "optimized" else "current"
+    e = source.fx_exposure(which) if hasattr(source, "fx_exposure") else None
+    if e is None:
+        return _incomplete()
+    return {"portfolio": which, "foreign_share": round(e.foreign_share, 3), "currency_exposure": round(e.currency_exposure, 3),
+            "min_variance_hedge_ratio": round(e.hedge_ratio, 3), "of_which_currency_held": round(e.currency_exposure, 3),
+            "of_which_safe_haven": round(e.safe_haven_part, 3), "volatility_unhedged": round(e.volatility, 4),
+            "volatility_hedging_currency_held": round(e.volatility_currency_hedged, 4),
+            "volatility_at_min_variance_hedge": round(e.volatility_min_variance, 4),
+            "by_fund": [{"ticker": t, "weight": round(w, 3), "currency_exposure": round(x, 2)} for t, w, x in e.by_fund
+                        if abs(x) >= 0.05],
+            "explanation": list(e.explanation),
+            "note": "For information: the portfolio holds no currency hedges. Hedging costs or earns roughly the gap "
+                    "between U.S. and foreign short-term rates (not modelled)."}
+
+
 def call_tool(name: str, arguments: dict, source) -> dict:
     """Takes a tool name, its arguments and the data source; runs it and returns a JSON-able result."""
     if name == "set_client_info":
@@ -299,6 +453,21 @@ def call_tool(name: str, arguments: dict, source) -> dict:
         return _portfolio(source)
     if name == "get_fed_scenarios":
         return _fed(source)
+    if name == "run_scenario":
+        preset = arguments.get("preset")
+        state = {"preset": preset if preset in PRESETS else None, "shock": arguments.get("shock") or {},
+                 "co_move": arguments.get("co_move", True), "portfolio": arguments.get("portfolio", "current")}
+        if state["preset"] is None and not scenario_state.clean(state)["shock"]:
+            return {"error": "Give a preset or a shock with at least one factor that moves."}
+        return _scenario(state, source)
+    if name == "get_scenario_tab":
+        out = _scenario(scenario_state.get(), source)
+        out["set_on_scenarios_page"] = scenario_state.label(scenario_state.get())
+        return out
+    if name == "get_risk_measures":
+        return _risk(arguments, source)
+    if name == "get_fx_exposure":
+        return _fx(arguments, source)
     if name == "what_if":
         return _what_if(arguments, source)
     if name == "lookup_funds":
@@ -313,20 +482,34 @@ def call_tool(name: str, arguments: dict, source) -> dict:
 
 
 # ---- The conversation ----
+def for_api(messages: list[dict]) -> list[dict]:
+    """The conversation as OpenAI accepts it: only the keys it knows (chart attachments stay here)."""
+    return [{k: v for k, v in m.items() if k in API_KEYS} for m in messages]
+
+
 def run_turn(client, model: str, messages: list[dict], source) -> str:
     """Takes an OpenAI client (or a stand-in), the model name, the conversation so far (which is
     extended in place with the model's tool calls and results) and the data source; runs tools
-    until the model answers in text, and returns that text."""
+    until the model answers in text, and returns that text. Charts the tools asked for are put on
+    the final reply as "attachments"."""
+    attachments = []
+
+    def finish(text: str) -> str:
+        reply = {"role": "assistant", "content": text}
+        if attachments:
+            reply["attachments"] = attachments
+        messages.append(reply)
+        return text
+
     for _ in range(MAX_TOOL_ROUNDS):
         response = client.chat.completions.create(
-            model=model, messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
+            model=model, messages=[{"role": "system", "content": SYSTEM_PROMPT}, *for_api(messages)],
             tools=tool_definitions(),
         )
         msg = response.choices[0].message
         calls = msg.tool_calls or []
         if not calls:
-            messages.append({"role": "assistant", "content": msg.content or ""})
-            return msg.content or ""
+            return finish(msg.content or "")
         messages.append({"role": "assistant", "content": msg.content, "tool_calls": [
             {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments}}
             for c in calls]})
@@ -336,10 +519,11 @@ def run_turn(client, model: str, messages: list[dict], source) -> str:
                 result = call_tool(c.function.name, args, source)
             except Exception as e:  # report the problem to the model instead of crashing the page
                 result = {"error": f"{type(e).__name__}: {e}"}
+            chart = result.pop(ATTACHMENT, None) if isinstance(result, dict) else None
+            if chart and chart not in attachments:
+                attachments.append(chart)
             messages.append({"role": "tool", "tool_call_id": c.id, "content": json.dumps(result, default=str)})
-    text = "Sorry, I couldn't finish that. Could you rephrase?"
-    messages.append({"role": "assistant", "content": text})
-    return text
+    return finish("Sorry, I couldn't finish that. Could you rephrase?")
 
 
 def read_env_file(path=None) -> dict:

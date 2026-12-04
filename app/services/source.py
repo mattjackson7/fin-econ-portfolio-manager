@@ -18,6 +18,8 @@ from services.contracts import (
     Assessment,
     EfficientFrontier,
     Exposure,
+    FundDetail,
+    FxExposure,
     GoalOutlook,
     GrowthProjection,
     Holding,
@@ -26,7 +28,12 @@ from services.contracts import (
     PortfolioValue,
     ProposedTrade,
     RealizedStats,
+    RiskFreeRate,
+    RiskMeasures,
+    ScenarioOutcome,
 )
+
+RF_OVERRIDE = "rf_override"  # session_state: the risk-free rate the client chose on Optimize (a fraction)
 
 
 class PortfolioSource(Protocol):
@@ -46,6 +53,12 @@ class PortfolioSource(Protocol):
     def optimization(self, intake: dict) -> Optimization | None: ...
     def projection(self, intake: dict, years: int) -> GrowthProjection | None: ...
     def goal_outlook(self, intake: dict) -> list[GoalOutlook]: ...
+    def risk_free(self) -> RiskFreeRate | None: ...
+    def risk_measures(self, confidence: float, horizon_days: int) -> RiskMeasures | None: ...
+    def fx_exposure(self, which: str = "current") -> FxExposure | None: ...
+    def scenario(self, preset: str | None = None, shock: dict | None = None, co_move: bool = True,
+                 portfolio: str = "current") -> ScenarioOutcome | None: ...  # a copy; never changes the portfolio
+    def fund_detail(self, ticker: str) -> FundDetail | None: ...
 
     # Proposals, evidence and analysis
     def proposed_trades(self) -> list[ProposedTrade]: ...
@@ -69,6 +82,11 @@ class NotConnected:
     def optimization(self, intake): return None
     def projection(self, intake, years): return None
     def goal_outlook(self, intake): return []
+    def risk_free(self): return None
+    def risk_measures(self, confidence, horizon_days): return None
+    def fx_exposure(self, which="current"): return None
+    def scenario(self, preset=None, shock=None, co_move=True, portfolio="current"): return None
+    def fund_detail(self, ticker): return None
     def proposed_trades(self): return []
     def benchmark_comparison(self): return None
     def stress_tests(self): return None

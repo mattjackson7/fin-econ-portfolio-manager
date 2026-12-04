@@ -40,11 +40,11 @@ holdings_col, exposure_col = ui.split("holdings")
 with holdings_col:
     ui.label("Holdings")
     holdings = source.holdings()
-    ui.table(
-        ["Fund", "Asset class", "Weight", "Value", "Return"],
-        [[f"{h.ticker}  {h.name}", fmt.label(h.asset_class), fmt.pct(h.weight), fmt.money(h.value),
-          fmt.pct(h.realized_return, signed=True)] for h in holdings],
-        numeric={2, 3, 4},
+    ui.fund_rows(
+        ["Fund", "Name", "Asset class", "Weight", "Value", "Return"],
+        [(h.ticker, [h.name, fmt.label(h.asset_class), fmt.pct(h.weight), fmt.money(h.value),
+                     fmt.pct(h.realized_return, signed=True)]) for h in holdings],
+        key="holdings", detail=source.fund_detail, numeric={3, 4, 5}, widths=[0.9, 2.4, 1.1, 0.8, 1.0, 0.8],
         empty="No holdings yet.",
     )
 

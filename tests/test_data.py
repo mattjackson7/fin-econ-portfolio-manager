@@ -13,6 +13,8 @@ from models.portfolio import build_portfolio
 from models.spec import profile_to_spec
 from models.universe import UNIVERSE_FILE, build_universe, find_sources, load_universe
 
+ROOT = Path(__file__).resolve().parents[1]
+
 HEADER = ("ETF Name,ETF Ticker,Morningstar Rating (1-5),HB Fund Overall ESG Pillas Score (1-100),"
           "Total Net Asset,Expense Ratio,Inception Date,Asset Class Focus,Bid-Ask Spread/Liquidity\n")
 
@@ -99,3 +101,19 @@ def test_example_clients_on_real_data(profile):
     window = daily_returns(prices).iloc[-504:]  # last two years
     res = build_portfolio(window, load_universe(), profile_to_spec(profile))
     assert abs(res.weights.sum() - 1) < 1e-6 and (res.weights >= 0).all()
+
+
+def test_bitcoin_fund_is_its_own_crypto_asset_class(tmp_path):
+    src = write(tmp_path / "a.csv", ["iShares Bitcoin Trust ETF,IBIT,,,42875,0.25,1/5/2024,Alternative,",
+                                     "Fund A,AAA,3,70,1000,0.03,1/2/2001,Equity,0.01"])
+    u = build_universe([src], tmp_path / "none.csv").set_index("ticker")
+    assert u.loc["IBIT", "bucket"] == "crypto" and u.loc["IBIT", "category"] == "crypto"
+    assert load_universe().loc["IBIT", "bucket"] == "crypto"
+
+
+def test_every_fund_has_an_official_fact_page():
+    links = pd.read_csv(ROOT / "data" / "fund_links.csv", index_col="ticker")
+    universe = pd.read_csv(ROOT / "data" / "universe.csv", index_col=0)
+    assert set(universe.index) <= set(links.index), set(universe.index) - set(links.index)
+    assert links["url"].str.startswith("https://").all() and links["issuer"].notna().all()
+    assert not links.index.duplicated().any()

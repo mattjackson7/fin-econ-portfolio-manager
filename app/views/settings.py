@@ -5,7 +5,7 @@ so the limits, choices and validation are the model's own.
 """
 import streamlit as st
 
-from services import profile
+from services import persist, profile
 from ui import components as ui
 from ui import format as fmt
 
@@ -33,7 +33,7 @@ def percent(name: str, label: str, help: str) -> None:
     stored = profile.get(name)
     st.number_input(label, min_value=float(f.minimum * 100), max_value=float(f.maximum * 100), step=1.0,
                     format="%.0f", value=None if stored is None else float(stored * 100), placeholder="Percent", help=help,
-                    key=f"set-{name}", on_change=save_percent, args=(name, f"set-{name}"))
+                    key=persist.wkey(f"set-{name}"), on_change=save_percent, args=(name, persist.wkey(f"set-{name}")))
     if profile.error(name):
         st.error(profile.error(name))
 
@@ -45,8 +45,8 @@ def number(name: str, label: str, step: int = 1, placeholder: str | None = None)
     st.number_input(label, min_value=int(f.minimum) if f.minimum is not None else None,
                     max_value=int(f.maximum) if f.maximum is not None else None, step=step,
                     value=None if stored is None else int(round(stored)), placeholder=placeholder,
-                    key=f"set-{name}",
-                    on_change=save, args=(name, f"set-{name}"))
+                    key=persist.wkey(f"set-{name}"),
+                    on_change=save, args=(name, persist.wkey(f"set-{name}")))
     if profile.error(name):
         st.error(profile.error(name))
 
@@ -60,7 +60,7 @@ def section(title: str, intro: str):
 
 
 ui.page_header("Settings", "Your answers shape every portfolio the manager builds. "
-                           "They are kept for this browser session.")
+                           "They are saved in this browser, so they're still here when you come back.")
 missing = list(dict.fromkeys(NEEDED[m] for m in profile.missing_required() if m in NEEDED))
 ui.note("Still needed before a portfolio can be built: " + ", ".join(missing) + "." if missing
         else "Your profile has everything needed to build a portfolio.")
@@ -113,9 +113,37 @@ ui.divider()
 
 with section("Constraints", "Limits the optimizer must respect, whatever the expected return."):
     st.segmented_control("ESG ratings", profile.ESG_CHOICES, format_func=profile.ESG_LABELS.get,
-                         default=profile.get("esg_preference", "none"), required=True, key="words-esg",
-                         on_change=save, args=("esg_preference", "words-esg"))
+                         default=profile.get("esg_preference", "none"), required=True, key=persist.wkey("words-esg"),
+                         on_change=save, args=("esg_preference", persist.wkey("words-esg")))
     ui.gap(4)
+    limit_col, _ = st.columns(2)
+    with limit_col:
+        percent("equity_limit", "Maximum in stocks (%)",
+                "Optional. The most the optimizer may put in stocks, up to 100%. Leave blank to let your horizon "
+                "decide (20% for money needed now, rising to 100% for money needed in 30+ years). This is a "
+                "limit, not a target: your risk tolerance decides how much is actually held.")
     st.multiselect("Investments to avoid", profile.CATEGORIES, format_func=fmt.label,
                    default=profile.get("excluded_categories", []), placeholder="None",
-                   key="set-excluded", on_change=save, args=("excluded_categories", "set-excluded"))
+                   key=persist.wkey("set-excluded"), on_change=save, args=("excluded_categories", persist.wkey("set-excluded")))
+
+ui.divider()
+
+
+@st.dialog("Reset everything?")
+def confirm_reset():
+    """Asks before forgetting the client's answers, goals, chat and preferences."""
+    ui.note("This clears your answers, goals, the assistant conversation and your preferences, here and in "
+            "this browser's saved copy. It can't be undone.")
+    ui.gap(4)
+    keep, clear = st.columns(2)
+    with keep:
+        if st.button("Keep my setup", width="stretch"):
+            st.rerun()
+    with clear:
+        if st.button("Reset everything", type="primary", width="stretch", on_click=persist.reset):
+            st.rerun()
+
+
+with section("Your data", "Saved in this browser only. Start again from a blank profile at any time."):
+    if st.button("Reset everything", key="reset-all", type="secondary", icon=":material/restart_alt:"):
+        confirm_reset()

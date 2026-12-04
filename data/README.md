@@ -9,6 +9,8 @@
 | `universe.csv` | The fund list the models use. **Generated: do not edit by hand.** | `build_universe.py` |
 | `macro.csv` | U.S. macro series from FRED, one value per quarter (link to the Fed project). **Generated: do not edit by hand.** | `load_macro.py` |
 | `prices.csv` | Adjusted daily prices from Yahoo Finance. **Generated: do not edit by hand.** | `load_prices.py` |
+| `factors.csv` | Daily market series from FRED: broad dollar index, WTI oil, bitcoin, high-yield spread (scenarios and currency exposure). **Generated: do not edit by hand.** | `load_factors.py` |
+| `fund_links.csv` | Each fund's official fact page at its issuer, with the date and way it was checked | Hand (check each link loads and names the fund) |
 
 ## Adding or changing funds
 
@@ -34,14 +36,14 @@ A test fails if someone edits the fund data but forgets step 2, so the two never
 - **Category** (finer, for client exclusions such as "no emerging markets"): from keyword rules on the fund name in `CATEGORY_RULES`, e.g. names with "Select Sector" → `sector_equity`. A fund no rule matches gets `other`, and a test flags it.
 - **ESG label** (1 or 0): 1 if the fund name contains "ESG", "Fossil Fuel", "Sustainab" or "SRI". Currently 9 funds.
 - **ESG score** (1–100): Bloomberg's score. Its placeholders (`-999998` and `#N/A Field Not Applicable`) become blank. Treasuries, munis, gold and commodity funds have no score. **This is what the ESG rule uses**: a client who prefers ESG needs a portfolio-average score of at least 75 (the median fund), one who requires it at least 80 (about the top quarter). Funds without a score count at the median. The ESG label is now only used to keep ESG-named funds out of duplicate groups.
-- **Duplicates** (`duplicate_of`): funds in the same category with the same ESG label whose daily returns are correlated above 0.99 are the same investment (e.g. SPY, VOO and IVV all track the S&P 500). Each group keeps one fund, the one with the longest price history (then the lowest expense ratio); the others name it in `duplicate_of` and the optimizer and benchmarks skip them. ESG funds are never merged with non-ESG ones. This needs prices, so it is redone by both scripts. Currently 81 funds → 65 used.
+- **Duplicates** (`duplicate_of`): funds in the same category with the same ESG label whose daily returns are correlated above 0.99 are the same investment (e.g. SPY, VOO and IVV all track the S&P 500). Each group keeps one fund, the one with the longest price history (then the lowest expense ratio); the others name it in `duplicate_of` and the optimizer and benchmarks skip them. ESG funds are never merged with non-ESG ones. This needs prices, so it is redone by both scripts. Currently 82 funds → 66 used.
 - **Reference weight**: total net assets, so bigger funds get a bigger share of their bucket in the reference portfolio. A kept fund carries its whole duplicate group's assets.
 - **Overrides**: `universe_overrides.csv` changes one field of one fund, with a reason, e.g. `VNQ,bucket,real_assets,Real estate`. Field `duplicate_of` marks a duplicate by hand (used for the T-bill funds BIL and SGOV, whose tiny daily moves are mostly noise, so correlation misses them); an empty value un-marks one. Overrides for funds not in the data are ignored.
 - If Bloomberg renames a column, update `SOURCE_COLUMNS` in `models/universe.py`.
 
 ## Prices
 
-`load_prices.py` downloads prices only for funds not already in `prices.csv`, so adding funds never changes existing results. `python3 data/load_prices.py --refresh` re-downloads everything; tell the team first, because Yahoo revises past prices slightly.
+`load_prices.py` downloads prices only for funds not already in `prices.csv` and joins them onto the existing dates (a left join), so adding funds never changes existing results or adds dates. `python3 data/load_prices.py --refresh` re-downloads everything; tell the team first, because Yahoo revises past prices slightly.
 
 Funds launched on different dates. Each fund keeps its own history (blank before launch), and a fund enters a backtest once it has a full lookback window of data (2 years by default). Early years have few funds: no bond fund until mid-2004, no gold or real estate until about 2007, and no ESG fund until about 2008 (2 years after launch). Pass `start=` to `walk_forward` for clients that need those; the error message says which limit failed and when.
 
@@ -52,4 +54,6 @@ Funds launched on different dates. Each fund keeps its own history (blank before
 ## Rules
 
 - Do not edit `universe.csv` or `prices.csv` by hand.
-- Last full price download: 2026-11-29 (81 funds, 2000-01-03 to 2026-11-27).
+- Last full price download: 2026-11-29 (81 funds, 2000-01-03 to 2026-11-27). IBIT (iShares Bitcoin Trust, asset class `crypto`, 2024 on) added 2026-12-04 on the same dates.
+- A new fund needs a row in `fund_links.csv` too (`tests/test_data.py` checks every fund has one).
+- `python3 data/load_factors.py` refreshes `factors.csv` (last: 2026-12-04). FRED keeps only about three years of the high-yield spread.

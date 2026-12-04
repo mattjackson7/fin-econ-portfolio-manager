@@ -1,0 +1,83 @@
+ticker,issuer,url,verified_on,verified_how
+VTI,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vti,2026-12-04,page loads and names the fund
+SCHB,Schwab,https://www.schwabassetmanagement.com/products/schb,2026-12-04,listed on the issuer's site (search index); the site blocks automated checks
+VOO,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/voo,2026-12-04,page loads and names the fund
+IVV,iShares (BlackRock),https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SPY,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-spdr-sp-500-etf-trust-spy,2026-12-04,issuer's fund finder; page loads and names the ticker
+VV,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vv,2026-12-04,page loads and names the fund
+QQQ,Invesco,https://www.invesco.com/qqq-etf/en/home.html,2026-12-04,page loads and names the fund
+VTV,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vtv,2026-12-04,page loads and names the fund
+VUG,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vug,2026-12-04,page loads and names the fund
+RSP,Invesco,https://www.invesco.com/us/en/financial-products/etfs/invesco-sp-500-equal-weight-etf.html,2026-12-04,page loads and names the fund
+QUAL,iShares (BlackRock),https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+USMV,iShares (BlackRock),https://www.ishares.com/us/products/239695/ishares-msci-usa-min-vol-factor-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+MTUM,iShares (BlackRock),https://www.ishares.com/us/products/251614/ishares-msci-usa-momentum-factor-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+VLUE,iShares (BlackRock),https://www.ishares.com/us/products/251616/ishares-msci-usa-value-factor-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SCHD,Schwab,https://www.schwabassetmanagement.com/products/schd,2026-12-04,listed on the issuer's site (search index); the site blocks automated checks
+VIG,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vig,2026-12-04,page loads and names the fund
+VO,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vo,2026-12-04,page loads and names the fund
+IJH,iShares (BlackRock),https://www.ishares.com/us/products/239763/ishares-core-s-p-mid-cap-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+IWM,iShares (BlackRock),https://www.ishares.com/us/products/239710/ishares-russell-2000-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+IJR,iShares (BlackRock),https://www.ishares.com/us/products/239774/ishares-core-s-p-small-cap-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+VB,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vb,2026-12-04,page loads and names the fund
+VXUS,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vxus,2026-12-04,page loads and names the fund
+IXUS,iShares (BlackRock),https://www.ishares.com/us/products/244048/ishares-core-msci-total-international-stock-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+VEA,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vea,2026-12-04,page loads and names the fund
+IEFA,iShares (BlackRock),https://www.ishares.com/us/products/244049/ishares-core-msci-eafe-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+EFA,iShares (BlackRock),https://www.ishares.com/us/products/239623/ishares-msci-eafe-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+AVDV,Avantis (American Century),https://www.avantisinvestors.com/avantis-investments/en-us/avantis-international-small-cap-value-etf/,2026-12-04,page loads and names the fund
+VWO,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vwo,2026-12-04,page loads and names the fund
+IEMG,iShares (BlackRock),https://www.ishares.com/us/products/244050/ishares-core-msci-emerging-markets-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+EEM,iShares (BlackRock),https://www.ishares.com/us/products/239637/ishares-msci-emerging-markets-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+XLK,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-technology-select-sector-spdr-etf-xlk,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLF,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-financial-select-sector-spdr-etf-xlf,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLI,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-industrial-select-sector-spdr-etf-xli,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLY,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-consumer-discretionary-select-sector-spdr-etf-xly,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLP,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-consumer-staples-select-sector-spdr-etf-xlp,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLV,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-health-care-select-sector-spdr-etf-xlv,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLE,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-energy-select-sector-spdr-etf-xle,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLU,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-utilities-select-sector-spdr-etf-xlu,2026-12-04,issuer's fund finder; page loads and names the ticker
+ESGU,iShares (BlackRock),https://www.ishares.com/us/products/286007/ishares-esg-aware-msci-usa-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+ESGV,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/esgv,2026-12-04,page loads and names the fund
+SUSA,iShares (BlackRock),https://www.ishares.com/us/products/239692/ishares-esg-optimized-msci-usa-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+DSI,iShares (BlackRock),https://www.ishares.com/us/products/239667/ishares-esg-msci-kld-400-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SPYX,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-spdr-sp-500-fossil-fuel-reserves-free-etf-spyx,2026-12-04,issuer's fund finder; page loads and names the ticker
+ESGD,iShares (BlackRock),https://www.ishares.com/us/products/283778/ishares-esg-aware-msci-eafe-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+ESGE,iShares (BlackRock),https://www.ishares.com/us/products/283777/ishares-esg-aware-msci-em-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+BND,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/bnd,2026-12-04,page loads and names the fund
+AGG,iShares (BlackRock),https://www.ishares.com/us/products/239458/ishares-core-u-s-aggregate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SCHZ,Schwab,https://www.schwabassetmanagement.com/products/schz,2026-12-04,listed on the issuer's site (search index); the site blocks automated checks
+GOVT,iShares (BlackRock),https://www.ishares.com/us/products/239468/ishares-u-s-treasury-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SGOV,iShares (BlackRock),https://www.ishares.com/us/products/314116/ishares-0-3-month-treasury-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SHY,iShares (BlackRock),https://www.ishares.com/us/products/239452/ishares-1-3-year-treasury-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+IEF,iShares (BlackRock),https://www.ishares.com/us/products/239456/ishares-7-10-year-treasury-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+TLT,iShares (BlackRock),https://www.ishares.com/us/products/239454/ishares-20%20-year-treasury-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+TIP,iShares (BlackRock),https://www.ishares.com/us/products/239467/ishares-tips-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+VCIT,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vcit,2026-12-04,page loads and names the fund
+LQD,iShares (BlackRock),https://www.ishares.com/us/products/239566/ishares-iboxx-investment-grade-corporate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+HYG,iShares (BlackRock),https://www.ishares.com/us/products/239565/ishares-iboxx-high-yield-corporate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+JNK,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-spdr-bloomberg-high-yield-bond-etf-jnk,2026-12-04,issuer's fund finder; page loads and names the ticker
+MUB,iShares (BlackRock),https://www.ishares.com/us/products/239766/ishares-national-muni-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+VTEB,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vteb,2026-12-04,page loads and names the fund
+BNDX,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/bndx,2026-12-04,page loads and names the fund
+IAGG,iShares (BlackRock),https://www.ishares.com/us/products/279626/ishares-core-international-aggregate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+EMB,iShares (BlackRock),https://www.ishares.com/us/products/239572/ishares-j-p-morgan-usd-emerging-markets-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+EAGG,iShares (BlackRock),https://www.ishares.com/us/products/305252/ishares-esg-aware-u-s-aggregate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+SUSC,iShares (BlackRock),https://www.ishares.com/us/products/288488/ishares-esg-aware-usd-corporate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+VNQ,Vanguard,https://investor.vanguard.com/investment-products/etfs/profile/vnq,2026-12-04,page loads and names the fund
+SCHH,Schwab,https://www.schwabassetmanagement.com/products/schh,2026-12-04,listed on the issuer's site (search index); the site blocks automated checks
+REM,iShares (BlackRock),https://www.ishares.com/us/products/239543/ishares-mortgage-real-estate-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+GLDM,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/spdr-gold-minishares-gldm,2026-12-04,issuer's fund finder; page loads and names the ticker
+IAU,iShares (BlackRock),https://www.ishares.com/us/products/239561/ishares-gold-trust,2026-12-04,issuer's product feed; page loads and names the ticker
+DBC,Invesco,https://www.invesco.com/us/en/financial-products/etfs/invesco-db-commodity-index-tracking-fund.html,2026-12-04,page loads and names the fund
+PDBC,Invesco,https://www.invesco.com/us/en/financial-products/etfs/invesco-optimum-yield-diversified-commodity-strategy-no-k-1-etf.html,2026-12-04,page loads and names the fund
+BIL,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-spdr-bloomberg-1-3-month-t-bill-etf-bil,2026-12-04,issuer's fund finder; page loads and names the ticker
+SHV,iShares (BlackRock),https://www.ishares.com/us/products/239466/ishares-01-year-treasury-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+IGSB,iShares (BlackRock),https://www.ishares.com/us/products/239451/ishares-1-5-year-investment-grade-corporate-bond-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+GLD,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/spdr-gold-shares-gld,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLB,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-materials-select-sector-spdr-etf-xlb,2026-12-04,issuer's fund finder; page loads and names the ticker
+XLC,State Street (SPDR),https://www.ssga.com/us/en/individual/etfs/state-street-communication-services-select-sector-spdr-etf-xlc,2026-12-04,issuer's fund finder; page loads and names the ticker
+MBB,iShares (BlackRock),https://www.ishares.com/us/products/239465/ishares-mbs-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+PBW,Invesco,https://www.invesco.com/us/en/financial-products/etfs/invesco-wilderhill-clean-energy-etf.html,2026-12-04,page loads and names the fund
+ICLN,iShares (BlackRock),https://www.ishares.com/us/products/239738/ishares-global-clean-energy-etf,2026-12-04,issuer's product feed; page loads and names the ticker
+IBIT,iShares (BlackRock),https://www.ishares.com/us/products/333011/ishares-bitcoin-trust-etf,2026-12-04,issuer's product feed; page loads and names the ticker

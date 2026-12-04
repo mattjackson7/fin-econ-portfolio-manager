@@ -35,6 +35,7 @@ html, body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grays
 [data-testid="stElementContainer"]:has(> [data-testid="stHtml"] > style:only-child) { display: none; }
 
 /* ---------- Sidebar ---------- */
+.st-key-persist { display: none !important; }
 [data-testid="stSidebar"] {
   background: linear-gradient(180deg, #13241D 0%, var(--night) 45%, var(--night-2) 100%);
   border-right: 0;
@@ -59,10 +60,14 @@ html, body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grays
 .brand-name { font: 400 19px/1 var(--sans); letter-spacing: .44em; margin: 22px 0 0 .44em; }
 .brand-sub { font: 500 9px/1 var(--sans); letter-spacing: .28em; color: var(--night-ink-2); margin: 10px 0 0 .28em; text-transform: uppercase; }
 
+/* Each nav item is exactly as tall as its link: the sidebar's flex column would otherwise squeeze
+   the containers below the links' height, and neighbouring hover/active outlines overlapped. */
+[class*="st-key-nav-"] { flex: none !important; height: auto !important; min-height: 40px; }
+[class*="st-key-nav-"] [data-testid="stElementContainer"] { height: auto !important; margin: 0; }
 [class*="st-key-nav-"] [data-testid="stPageLink"] { width: 100%; }
 [class*="st-key-nav-"] a[data-testid="stPageLink-NavLink"] {
-  display: flex; align-items: center; gap: 16px; width: 100%;
-  padding: 11px 16px; margin: 0; border-radius: var(--radius-md);
+  display: flex; align-items: center; gap: 16px; width: 100%; box-sizing: border-box; min-height: 40px;
+  padding: 10px 16px; margin: 0; border-radius: var(--radius-md);
   color: var(--night-ink-2); background: transparent; text-decoration: none;
   box-shadow: inset 0 0 0 1px transparent;
   transition: background-color .25s var(--ease), color .25s var(--ease), box-shadow .25s var(--ease);
@@ -319,3 +324,38 @@ table.data.pairs tbody tr:hover { background: transparent; }
 /* ---------- Line breaks ---------- */
 .statement-headline, .page-title, .empty-title, .settings-head h2 { text-wrap: balance; }
 .page-intro, .statement-detail, .hero-empty, .note, .empty p, .chart-empty-text, .alloc-empty, .settings-head p { text-wrap: pretty; }
+
+/* ---------- Assistant ---------- */
+.st-key-terms-row button[data-testid="stBaseButton-tertiary"] p {
+  font: 500 10.5px/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--ink-4);
+}
+.st-key-terms-row button[data-testid="stBaseButton-tertiary"]:hover p { color: var(--forest); }
+[data-testid="stChatInput"] button[aria-label*="ecord"], [data-testid="stChatInput"] button[data-testid*="Audio"] { color: var(--ink-3); }
+[data-testid="stChatInput"] button[aria-label*="ecord"]:hover, [data-testid="stChatInput"] button[data-testid*="Audio"]:hover { color: var(--forest); }
+
+/* ---- Explanations, segmented controls, scenarios ---- */
+.explain { margin: 4px 0 0; padding-left: 18px; color: var(--ink-2); font: 400 14px/1.6 var(--sans); }
+.explain li { margin: 2px 0; }
+.explain li::marker { color: var(--ink-4); }
+.source-line { font: 400 12.5px/1.5 var(--sans); color: var(--ink-3); margin: 6px 0 0; }
+.source-line b { font-weight: 500; color: var(--ink-2); }
+[data-testid="stButtonGroup"] button { font-family: var(--sans); }
+.st-key-scenario-presets [data-testid="stButtonGroup"] { flex-wrap: wrap; row-gap: 8px; }
+.stApp h2.section-title { margin: 0 0 6px; padding: 0; font: 400 34px/1.1 var(--serif); font-variation-settings: "opsz" 48; letter-spacing: -.01em; color: var(--ink); }
+[data-testid="stPills"] button p { font: 400 14px/1 var(--sans); }
+
+/* ---- Fund rows: a table whose tickers open the fund card ---- */
+[class*="st-key-fundrows-"] { gap: 0 !important; }
+[class*="st-key-fundrows-"] [data-testid="stHorizontalBlock"] { border-bottom: 1px solid var(--rule); min-height: 56px; align-items: center; padding: 6px 0; transition: background-color .2s var(--ease); }
+[class*="st-key-fundrows-"] > [data-testid="stLayoutWrapper"]:not(:first-child) [data-testid="stHorizontalBlock"]:hover { background: rgba(23, 74, 51, .035); }
+[class*="st-key-fundrows-"] > [data-testid="stLayoutWrapper"]:first-child [data-testid="stHorizontalBlock"] { min-height: 0; padding: 0; border-bottom-color: var(--rule-strong); align-items: end; }
+.fr-head { font: 500 10.5px/1.3 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-3); padding: 0 0 12px; }
+.fr-cell { font: 400 15px/1.4 var(--sans); color: var(--ink); font-variant-numeric: tabular-nums lining-nums; }
+.fr-head.num, .fr-cell.num { text-align: right; }
+.fr-empty { padding: 44px 0; text-align: center; color: var(--ink-3); font: 400 15px/1.4 var(--sans); }
+[class*="st-key-fund-"] button { width: max-content; min-width: max-content; padding: 0; min-height: 0; font: 500 15px/1.4 var(--sans); color: var(--forest); text-decoration: underline; text-decoration-color: rgba(23, 74, 51, .3); text-underline-offset: 4px; }
+[class*="st-key-fund-"] button:hover { text-decoration-color: var(--forest); }
+[class*="st-key-fund-"] button p { font: inherit; }
+.fund-ticker { font: 500 12px/1 var(--sans); letter-spacing: .24em; color: var(--ink-3); margin: 0 0 6px; }
+.stApp h2.fund-name { font: 400 30px/1.15 var(--serif); letter-spacing: -.01em; color: var(--ink); margin: 0 0 16px; padding: 0; }
+[class*="st-key-fund-"] button .stMarkdownEllipsis, [class*="st-key-fund-"] button p { overflow: visible; text-overflow: clip; white-space: nowrap; }

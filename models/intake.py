@@ -22,7 +22,7 @@ from models.universe import CATEGORY_RULES
 
 CLIENT_TYPES = ("individual", "institution")
 CATEGORIES = sorted({c for _, _, c in CATEGORY_RULES})
-BUCKET_NAMES = ("equity", "bonds", "real_assets")
+BUCKET_NAMES = ("equity", "bonds", "real_assets", "crypto")
 
 # ---- POLICY: how answers become optimizer inputs. Change them here, nowhere else. ----
 # minimum portfolio-average ESG score (1-100): "prefer" = the median fund (75), "require" = about
@@ -81,6 +81,9 @@ FIELDS = [
           required=False, minimum=18, maximum=100),
     Field("emergency_fund", "number", "How much might you need at short notice in the next year or two?",
           ("individual",), required=False, default=0.0, minimum=0),
+    Field("equity_limit", "number", "What is the most you would want in stocks, as a hard limit? (a fraction, "
+          "e.g. 1.0 for up to 100%; leave unset to let your horizon decide)", ("individual",), required=False,
+          minimum=0, maximum=1),
     # institutions
     Field("institution_kind", "choice", "Is the institution a pension plan or an endowment/foundation?",
           ("institution",), choices=("pension", "endowment")),
@@ -242,6 +245,33 @@ def missing(intake: dict, include_optional: bool = True) -> list[Field]:
     return required + (optional if include_optional else [])
 
 
+# Risk evidence to ask for together, most natural first. Three kinds always settle the estimate
+# (risk.settled), so asking for enough to reach three at once never needs a follow-up round.
+EASY_RISK_QUESTIONS = ("max_loss", "stock_share", "self_rating", "target_return", "certainty_equivalent")
+RISK_KINDS_TO_SETTLE = 3
+
+
+def questions_for_portfolio(intake: dict) -> list[Field]:
+    """Takes an intake; returns EVERY question still needed before a portfolio can be built, all at
+    once, so they can be asked in one message. Conditional items are resolved early: savings come
+    with the age they stop, and enough kinds of risk evidence to reach three (which always settles
+    it) are asked up front instead of one round at a time. Empty once a portfolio can be built."""
+    if intake["client_type"] != "individual":
+        return missing(intake, include_optional=False)
+    if is_complete(intake):
+        return []
+    out = [f for f in missing(intake, include_optional=False) if f.name not in risk.MEASURES]
+    if intake.get("annual_savings") is None:
+        out += [FIELD["annual_savings"]]
+        if intake.get("savings_until_age") is None:
+            out += [FIELD["savings_until_age"]]
+    if not risk.settled(intake):
+        have = len(risk.measures(intake))
+        unanswered = [k for k in EASY_RISK_QUESTIONS if intake.get(k) is None]
+        out += [FIELD[k] for k in unanswered[: max(RISK_KINDS_TO_SETTLE - have, 1)]]
+    return list(dict.fromkeys(out))
+
+
 def is_complete(intake: dict) -> bool:
     """True when every required variable is answered, so a portfolio can be built."""
     return not missing(intake, include_optional=False)
@@ -283,7 +313,7 @@ def to_profile(intake: dict, universe, name: str = "Client"):
             risk_tolerance=risk.tolerance(intake), goals=goals,
             annual_savings=_value(intake, "annual_savings"),
             savings_until_age=intake.get("savings_until_age") or age,
-            min_esg_score=esg, excluded_tickers=excluded,
+            min_esg_score=esg, excluded_tickers=excluded, equity_limit=intake.get("equity_limit"),
         )
     kind = intake["institution_kind"]
     return InstitutionalProfile(

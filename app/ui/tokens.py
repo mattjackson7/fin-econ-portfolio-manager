@@ -38,6 +38,15 @@ EXPECTED_LINE = {"color": COLOR["forest"], "width": 1.6, "dash": "4px,4px"}
 EXPECTED_BAND = "rgba(94, 140, 114, 0.14)"
 BENCHMARK_LINE = {"color": "#BDBFB6", "width": 1.2}
 
+# Gains and losses in charts (bars only; their values are written in ink). A lightness-stepped
+# pair, validated for colour-vision deficiency on the canvas (dataviz validate_palette.js: protan
+# ΔE 11.4, normal ΔE 27.2); the light loss colour is always paired with a visible value label.
+GAIN = "#0B6E44"
+LOSS = "#D27A52"
+# Reference lines inside charts: the capital market line and the risk-free rate.
+REFERENCE_LINE = {"color": COLOR["ink-2"], "width": 1.5, "dash": "6px,4px"}
+RISK_FREE_LINE = {"color": COLOR["ink-3"], "width": 1, "dash": "2px,3px"}
+
 FONT = {
     "sans": "Jost, 'Helvetica Neue', Arial, sans-serif",
     "serif": "Newsreader, Georgia, 'Times New Roman', serif",

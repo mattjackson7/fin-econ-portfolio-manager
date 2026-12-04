@@ -49,6 +49,7 @@ class IndividualProfile:
     min_esg_score: float | None = None  # minimum average ESG score (1-100), None = no ESG rule
     excluded_tickers: frozenset[str] = frozenset()
     max_weight: float = 0.25
+    equity_limit: float | None = None  # the client's own cap on equity (0-1), replacing the horizon rule
 
 
 @dataclass

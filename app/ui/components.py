@@ -198,3 +198,120 @@ def link(text: str, page, *, key: str, primary: bool = True) -> None:
 def divider() -> None:
     """A hairline across the content."""
     st.html('<hr class="rule" />')
+
+
+# ---- Scenarios ----
+
+
+def scenario_view(o, *, compact: bool = False, key: str = "scenario") -> None:
+    """A shock applied to a copy of the portfolio (a services.contracts.ScenarioOutcome): the
+    immediate effect, the value through the shock, what drove it, and goal chances before and
+    after. compact is the version drawn inside the assistant's chat."""
+    from ui import charts  # charts imports plotly; keep this module light for pages that don't draw
+
+    change = o.value_before * o.impact
+    which = "optimized" if o.portfolio == "optimized" else "current"
+    basis = "expected" if o.kind == "factor" else None  # a replay applies real past returns, not an estimate
+    stats([Stat("Immediate effect", fmt.pct(o.impact, signed=True), note=f"on your {which} portfolio", basis=basis),
+           Stat("Change in value", ("+" if change > 0 else "") + fmt.money(change)),
+           Stat("Value after", fmt.money(o.value_before + change), note=f"from {fmt.money(o.value_before)}")])
+    gap(16)
+    label("Your portfolio through the shock", "Expected · the band holds the middle 80% of outcomes")
+    chart(charts.scenario_path(o), height=240 if compact else 320, key=f"{key}-path")
+
+    drivers = [(f.label + (" (typical co-move)" if f.implied else ""), f.contribution) for f in o.factors]
+    by_fund = sorted(o.funds, key=lambda f: -abs(f.contribution))
+    if compact:
+        if drivers:
+            table(["What moved", "Move", "Effect"],
+                  [[f.label + (" *" if f.implied else ""), f.move, fmt.pct(f.contribution, 1, signed=True)]
+                   for f in o.factors[:5]], numeric={1, 2}, empty="")
+        else:
+            table(["Fund", "Return", "Effect"],
+                  [[f.ticker, fmt.pct(f.fund_return, 0, signed=True), fmt.pct(f.contribution, 1, signed=True)]
+                   for f in by_fund[:5]], numeric={1, 2}, empty="")
+        if o.explanation:
+            note(o.explanation[-1])
+        return
+
+    left, right = st.columns([1.15, 1], gap="large")
+    with left:
+        if drivers:
+            label("What drives it", "Contribution to the portfolio's return")
+            chart(charts.contributions([d[0] for d in drivers], [d[1] for d in drivers]),
+                  height=max(150, 44 * len(drivers) + 30), key=f"{key}-factors")
+        top = by_fund[:10]
+        label("By fund", "Contribution to the portfolio's return")
+        chart(charts.contributions([f.ticker for f in top], [f.contribution for f in top]),
+              height=max(150, 32 * len(top) + 30), key=f"{key}-funds")
+    with right:
+        label("Goal chances", "Before and after the shock")
+        table(["Goal", "Before", "After"],
+              [[g.name, fmt.pct(g.before, 0), fmt.pct(g.after, 0)] for g in o.goals],
+              numeric={1, 2}, empty="Add goals in Settings to see how the shock changes your chances.")
+        label("Funds", "Weight · fund's move · effect")
+        table(["Fund", "Weight", "Move", "Effect"],
+              [[f.ticker, fmt.pct(f.weight, 0), fmt.pct(f.fund_return, 1, signed=True),
+                fmt.pct(f.contribution, 1, signed=True)] for f in by_fund],
+              numeric={1, 2, 3}, empty="")
+    label("How this was worked out")
+    st.html('<ul class="explain">' + "".join(f"<li>{escape(line)}</li>" for line in o.explanation) + "</ul>")
+
+
+# ---- Funds ----
+
+
+def fund_rows(columns: list[str], rows: list[tuple[str, list[str]]], *, key: str, detail, empty: str,
+              numeric: set[int] = frozenset(), widths: list[float] | None = None) -> None:
+    """A table of funds like table(), where each ticker opens a fund card (fund_card). columns are
+    headings (the first is the fund); rows are (ticker, [the other cells, formatted]); numeric holds
+    the indexes (into columns) of right-aligned cells; detail(ticker) returns a FundDetail or None."""
+    widths = widths or [0.9] + [1.0] * (len(columns) - 1)
+
+    def cell(text, i, head=False):
+        cls = ("fr-head" if head else "fr-cell") + (" num" if i in numeric else "")
+        st.html(f'<div class="{cls}">{escape(text)}</div>')
+
+    with st.container(key=f"fundrows-{key}", gap=None):
+        for col, (i, text) in zip(st.columns(widths, gap="small"), enumerate(columns)):
+            with col:
+                cell(text, i, head=True)
+        if not rows:
+            st.html(f'<div class="fr-empty">{escape(empty)}</div>')
+            return
+        for n, (ticker, cells) in enumerate(rows):
+            cols = st.columns(widths, gap="small", vertical_alignment="center")
+            with cols[0]:
+                if st.button(ticker, key=f"fund-{key}-{n}-{ticker}", type="tertiary"):
+                    fund_card(detail(ticker))
+            for i, (col, text) in enumerate(zip(cols[1:], cells), start=1):
+                with col:
+                    cell(text, i)
+
+
+@st.dialog("Fund facts", width="large")
+def fund_card(d) -> None:
+    """A fund's facts, its last year of returns and a link to its official page (a FundDetail)."""
+    from services.contracts import PerformanceHistory
+    from ui import charts
+
+    if d is None:
+        empty("No details for this fund.")
+        return
+    st.html(f'<p class="fund-ticker">{escape(d.ticker)}</p><h2 class="fund-name">{escape(d.name)}</h2>')
+    stats([Stat("Expense ratio", f"{d.expense_ratio:.2f}%" if d.expense_ratio is not None else None),
+           Stat("Fund size", fmt.compact_money(d.assets_millions * 1e6) if d.assets_millions else None),
+           Stat("Your weight", fmt.pct(d.client_weight) if d.client_weight is not None else None)])
+    gap(8)
+    facts = [["Issuer", d.issuer or DASH], ["Asset class", fmt.label(d.asset_class)], ["Category", fmt.label(d.category)],
+             ["ESG score", f"{d.esg_score:.0f} of 100" if d.esg_score is not None else "Not rated"],
+             ["Morningstar rating", f"{d.morningstar:.0f} of 5 stars" if d.morningstar else "Not rated"],
+             ["Launched", d.inception or DASH]]
+    table(["", ""], facts, numeric={1}, empty="")
+    if d.one_year is not None:
+        gap(8)
+        label("Last 12 months", "Realized price return")
+        chart(charts.performance(PerformanceHistory(cumulative=d.one_year)), height=200, key=f"fund-year-{d.ticker}")
+    if d.fact_url:
+        st.link_button("Open fund facts ↗", d.fact_url, type="secondary")
+        note(f"Opens the fund's official page at {d.issuer or 'the issuer'}, in a new tab.")

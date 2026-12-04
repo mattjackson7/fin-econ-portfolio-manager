@@ -17,11 +17,11 @@ ui.stats([
 
 ui.gap(28)
 ui.label("Proposed changes")
-ui.table(
-    ["Fund", "Current", "Target", "Change", "Reason"],
-    [[f"{t.ticker}  {t.name}", fmt.pct(t.current_weight), fmt.pct(t.target_weight),
-      fmt.pct(t.change, signed=True), t.reason] for t in trades],
-    numeric={1, 2, 3},
+ui.fund_rows(
+    ["Fund", "Name", "Current", "Target", "Change", "Reason"],
+    [(t.ticker, [t.name, fmt.pct(t.current_weight), fmt.pct(t.target_weight), fmt.pct(t.change, signed=True),
+                 t.reason]) for t in trades],
+    key="trades", detail=source.fund_detail, numeric={2, 3, 4}, widths=[0.8, 2.0, 0.7, 0.7, 0.7, 2.0],
     empty="No changes proposed. Changes are proposed at each scheduled review, after a market shock, "
           "or when holdings drift from their targets.",
 )

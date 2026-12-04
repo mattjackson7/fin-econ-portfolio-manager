@@ -115,15 +115,42 @@ class RiskReturn:
 
 
 @dataclass(frozen=True)
+class FundPoint:
+    """One eligible fund on its own, in risk-return space."""
+
+    ticker: str
+    volatility: float
+    expected_return: float
+
+
+@dataclass(frozen=True)
 class EfficientFrontier:
-    """Mean-variance frontier: the lowest volatility for each level of expected return."""
+    """Mean-variance frontier: the lowest volatility for each level of expected return.
+
+    The capital market line runs from risk_free_rate through the tangency portfolio (the frontier
+    point with the best Sharpe ratio at that rate). Sharpe ratios use risk_free_rate."""
 
     basis: ClassVar[Basis] = Basis.EXPECTED
     volatility: tuple[float, ...]
     expected_return: tuple[float, ...]
     current: RiskReturn | None = None
     optimal: RiskReturn | None = None  # the portfolio the optimizer chose
-    risk_free_rate: float | None = None  # draws the capital market line when given
+    risk_free_rate: float | None = None  # draws the risk-free line and the capital market line when given
+    tangency: RiskReturn | None = None
+    min_variance: RiskReturn | None = None
+    funds: tuple[FundPoint, ...] = ()
+
+
+@dataclass(frozen=True)
+class RiskFreeRate:
+    """The risk-free rate in use: the market's 3-month T-bill yield, or the client's override."""
+
+    rate: float
+    market_rate: float
+    as_of: date
+    source: str
+    live: bool  # the market rate came from today's data, not the saved fallback
+    overridden: bool
 
 
 @dataclass(frozen=True)
@@ -198,3 +225,125 @@ class Assessment:
     headline: str
     detail: str | None = None
     source: str = "model"
+
+
+# ---- Risk ----
+@dataclass(frozen=True)
+class TailRisk:
+    """Value at risk and expected shortfall (CVaR) of one portfolio, as positive loss fractions."""
+
+    var: float  # historical simulation
+    es: float
+    var_parametric: float  # normal model, from the optimizer's expected returns and covariance
+    es_parametric: float
+
+
+@dataclass(frozen=True)
+class RiskMeasures:
+    """Downside risk of the current and optimized portfolios (models/risk_measures.py).
+
+    Historical figures are realized-data simulations of today's weights; parametric ones are
+    model estimates. returns holds the current portfolio's simulated returns for the histogram."""
+
+    basis: ClassVar[Basis] = Basis.EXPECTED
+    confidence: float
+    horizon_days: int
+    horizon_label: str
+    value: float  # dollars the figures apply to (today's account value)
+    current: TailRisk
+    optimized: TailRisk
+    returns: pd.Series
+    start: date
+    end: date
+    days: int
+    short_history: bool
+
+
+@dataclass(frozen=True)
+class FxExposure:
+    """Currency exposure for a U.S. investor and the minimum-variance hedge (models/fx.py)."""
+
+    basis: ClassVar[Basis] = Basis.EXPECTED
+    currency_exposure: float  # moves like this share of the portfolio held in foreign currency
+    hedge_ratio: float  # minimum-variance hedge, as a share of the portfolio
+    safe_haven_part: float  # hedge_ratio - currency_exposure
+    foreign_share: float  # weight in funds that hold foreign markets
+    volatility: float
+    volatility_currency_hedged: float
+    volatility_min_variance: float
+    as_of: date
+    weeks: int
+    by_fund: tuple[tuple[str, float, float], ...]  # (ticker, weight, currency exposure)
+    explanation: tuple[str, ...]
+
+
+# ---- Scenarios ----
+@dataclass(frozen=True)
+class FundImpact:
+    ticker: str
+    name: str
+    weight: float
+    fund_return: float
+    contribution: float
+
+
+@dataclass(frozen=True)
+class FactorImpact:
+    label: str
+    move: str  # e.g. "+3.00 pts" or "−30%"
+    contribution: float
+    implied: bool = False  # moved only as a typical co-move
+
+
+@dataclass(frozen=True)
+class GoalChange:
+    name: str
+    before: float
+    after: float
+
+
+@dataclass(frozen=True)
+class ScenarioOutcome:
+    """A shock applied to a copy of the portfolio (models/shocks.py). The real portfolio is unchanged.
+
+    impact is the immediate return; history is the account's realized value so far; base and
+    shocked are projections of the value from today without and with the shock."""
+
+    basis: ClassVar[Basis] = Basis.EXPECTED
+    name: str
+    description: str
+    portfolio: str  # "current" or "optimized"
+    impact: float
+    value_before: float
+    funds: tuple[FundImpact, ...]
+    factors: tuple[FactorImpact, ...]
+    explanation: tuple[str, ...]
+    kind: str  # "factor" or "historical"
+    history: pd.Series | None = None
+    base: GrowthProjection | None = None
+    shocked: GrowthProjection | None = None
+    goals: tuple[GoalChange, ...] = ()
+
+    @property
+    def value_after(self) -> float:
+        return self.value_before * (1 + self.impact)
+
+
+# ---- Funds ----
+@dataclass(frozen=True)
+class FundDetail:
+    """Facts about one fund, and its realized return over the last year."""
+
+    ticker: str
+    name: str
+    issuer: str | None
+    asset_class: str
+    category: str
+    expense_ratio: float | None  # percent, e.g. 0.03
+    esg_score: float | None
+    assets_millions: float | None
+    inception: str | None
+    morningstar: float | None
+    client_weight: float | None
+    fact_url: str | None
+    one_year: pd.Series | None  # cumulative return over the last year (realized)

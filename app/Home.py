@@ -12,9 +12,12 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
+from services import persist  # noqa: E402
 from ui import shell, theme  # noqa: E402
 
 st.set_page_config(page_title="Stratos", page_icon=":material/landscape:", layout="wide",
                    initial_sidebar_state="auto")
 theme.apply()
-shell.navigate().run()
+current = shell.navigate()  # registers the pages first, so the address bar's page is kept
+persist.sync()  # the client's setup and chat, kept in this browser (services/persist.py)
+current.run()

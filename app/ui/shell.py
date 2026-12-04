@@ -16,6 +16,7 @@ DESTINATIONS = (
     Destination("assistant", "Assistant", "views/assistant.py"),
     Destination("portfolio", "Portfolio", "views/portfolio.py"),
     Destination("optimize", "Optimize", "views/optimize.py"),
+    Destination("scenarios", "Scenarios", "views/scenarios.py"),
     Destination("research", "Research", "views/research.py"),
     Destination("trade", "Trade", "views/trade.py"),
     Destination("goals", "Goals", "views/goals.py"),

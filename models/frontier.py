@@ -9,6 +9,13 @@ returns are the equilibrium excess returns plus the cash rate, so they are total
     est = estimates(returns, universe, spec)
     frontier = efficient_frontier(est, spec)
     risk_return(weights, est)       # expected return, volatility and Sharpe of any portfolio
+    min_variance_point(est, spec)   # the least risky portfolio within the limits
+    fund_points(est)                # each eligible fund on its own
+    tangency(frontier, rf)          # the frontier portfolio with the best Sharpe ratio for a given rf
+
+The expected returns are fixed (equilibrium excess returns plus the market cash rate). The
+risk-free rate given to tangency() is the risk-free asset the capital market line starts from,
+so changing it moves the tangency portfolio along the frontier but never changes any weights.
 """
 from dataclasses import dataclass
 
@@ -20,7 +27,7 @@ from models.optimizer import mean_variance
 from models.portfolio import DEFAULT_SETTINGS, eligible_funds, esg_scores
 from models.spec import MARKET_RISK_AVERSION, PortfolioSpec
 
-RISK_AVERSIONS = np.geomspace(0.3, 60, 24)  # the range swept to trace the frontier
+RISK_AVERSIONS = np.geomspace(0.2, 120, 60)  # the range swept to trace the frontier
 
 
 @dataclass
@@ -74,3 +81,42 @@ def efficient_frontier(est: Estimates, spec: PortfolioSpec, risk_aversions=RISK_
     # keep only points that add return for the extra risk (removes solver noise at the ends)
     df = df[df["expected_return"].cummax() == df["expected_return"]]
     return df.drop_duplicates().reset_index(drop=True)
+
+
+def _limited(mu: pd.Series, est: Estimates, spec: PortfolioSpec, risk_aversion: float, x0=None) -> pd.Series:
+    """The optimizer under all of the client's limits, for any expected returns."""
+    f = est.funds
+    return mean_variance(mu, est.cov, risk_aversion, max_weight=spec.max_weight,
+                         esg_scores=f["esg"].values if spec.min_esg_score is not None else None,
+                         min_esg=spec.min_esg_score or 0.0, buckets=f["bucket"],
+                         bucket_bounds=spec.bucket_bounds, x0=x0)
+
+
+def min_variance_point(est: Estimates, spec: PortfolioSpec) -> dict:
+    """Takes Estimates and the spec; returns the lowest-volatility portfolio within the client's
+    limits: its expected return, volatility, Sharpe ratio and weights."""
+    w = _limited(est.excess_returns * 0.0, est, spec, 1.0)
+    return {**risk_return(w, est), "weights": w[w > 1e-4]}
+
+
+def fund_points(est: Estimates) -> pd.DataFrame:
+    """Takes Estimates; returns each eligible fund's own volatility and expected (total) return."""
+    vol = pd.Series(np.sqrt(np.diag(est.cov.values)), index=est.cov.index)
+    return pd.DataFrame({"volatility": vol, "expected_return": est.risk_free + est.excess_returns}).loc[est.funds.index]
+
+
+def tangency(frontier: pd.DataFrame, risk_free: float, samples: int = 400) -> dict | None:
+    """Takes the frontier (volatility, expected_return) and a risk-free rate; returns the point on
+    it with the highest Sharpe ratio, (return - risk_free) / volatility: where the capital market
+    line touches the frontier. None if no point earns more than the risk-free rate."""
+    f = frontier.sort_values("volatility")
+    if len(f) < 2:
+        return None
+    vol = np.linspace(f["volatility"].iloc[0], f["volatility"].iloc[-1], samples)
+    ret = np.interp(vol, f["volatility"], f["expected_return"])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sharpe = np.where(vol > 0, (ret - risk_free) / vol, -np.inf)
+    i = int(np.argmax(sharpe))
+    if not np.isfinite(sharpe[i]) or sharpe[i] <= 0:
+        return None
+    return {"volatility": float(vol[i]), "expected_return": float(ret[i]), "sharpe": float(sharpe[i])}

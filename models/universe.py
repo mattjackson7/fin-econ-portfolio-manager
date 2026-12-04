@@ -35,12 +35,14 @@ BUCKETS = {
     "Equity": "equity",
     "Fixed Income": "bonds",
     "Commodity": "real_assets",
+    "Alternative": "crypto",  # bitcoin and other digital-asset funds (IBIT)
 }
 
 # Finer categories, so clients can exclude things in plain terms ("no emerging markets").
 # First matching rule wins: (Bloomberg asset class or None for any, name keywords, category).
 # Fix individual funds in universe_overrides.csv (field "category").
 CATEGORY_RULES = [
+    (None, ["Bitcoin", "Ether", "Crypto"], "crypto"),
     ("Fixed Income", ["Emerging Markets", "International"], "international_bonds"),
     ("Fixed Income", ["High Yield"], "high_yield_bonds"),
     ("Fixed Income", ["Muni", "Tax-Exempt"], "municipal_bonds"),

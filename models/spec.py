@@ -73,10 +73,11 @@ def tolerance_to_risk_aversion(tolerance: float) -> float:
     return MARKET_RISK_AVERSION * 2.0 ** steps
 
 
-def equity_cap(horizon_years: float) -> float:
-    """Takes a horizon in years; returns the maximum equity share (straight line, capped)."""
+def equity_cap(horizon_years: float, short: float = EQUITY_CAP_SHORT, long: float = EQUITY_CAP_LONG) -> float:
+    """Takes a horizon in years (and optionally the caps at horizon 0 and at LONG_HORIZON);
+    returns the maximum equity share: a straight line between the two, flat beyond."""
     share = min(max(horizon_years, 0.0), LONG_HORIZON) / LONG_HORIZON
-    return EQUITY_CAP_SHORT + share * (EQUITY_CAP_LONG - EQUITY_CAP_SHORT)
+    return short + share * (long - short)
 
 
 def capacity_tolerance(funded: float) -> float:

@@ -27,6 +27,15 @@ Start date: 2007 for everyone, the first year bond, gold and real-estate funds a
 
 Reading the pension: it holds long bonds on purpose to match its liabilities, so its raw return in 2022 looks bad even though its liabilities fell too. Judge it on assets minus liabilities, not raw return.
 
+## Robustness
+
+`python3 report/robustness.py` (about 1.5 hours; run it in the background) reruns every example client from 2008 with one thing changed at a time, and writes `report/results/robustness.md` and `robustness_runs.csv`:
+
+- **Part 1, does each design choice earn its place?** The full design against versions with historical average returns instead of equilibrium returns, no covariance shrinkage, duplicate funds kept, no 2% minimum position, and no horizon-based equity cap.
+- **Part 2, are the results sensitive to the policy numbers?** The equity cap line, the reference portfolio, the estimation window, trading costs, the duplicate threshold and the minimum position, each moved up or down.
+
+Each row shows return, volatility, Sharpe, worst drop, turnover and funds held (averaged over the five clients), the change from the full design, and whether the clients keep the same order from least to most risky. The switches live in `PortfolioSettings` (`models/portfolio.py`); the defaults are the project's design.
+
 ## Link to the Federal Reserve project
 
 `python3 report/fed_link.py` (under a minute) writes `report/results/fed_link.md` and CSVs: every fund's estimated sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the immediate impact on each client of Fed scenarios, including the Fed project's rule replacing today's policy rate (3.67% -> 5.61%). Method and its three channels are explained at the top of `models/macro.py`:

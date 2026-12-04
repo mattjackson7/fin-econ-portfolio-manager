@@ -3,11 +3,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from models import portfolio
 from models.backtest import walk_forward
 from models.benchmarks import equal_weight
 from models.evaluate import buy_and_hold, crisis_stats, crisis_table, rebalancing_table, run_backtests, summary_table
-from models.portfolio import build_portfolio
+from models.portfolio import PortfolioSettings, build_portfolio
 from models.spec import PortfolioSpec
 from models.universe import mark_duplicates
 
@@ -41,7 +40,7 @@ def test_duplicate_override_adds_and_removes(tmp_path):
     assert mark_duplicates(u, prices, ov).set_index("ticker").loc["B", "duplicate_of"] == "A"
 
 
-def test_small_positions_are_removed_and_rules_still_hold(monkeypatch):
+def test_small_positions_are_removed_and_rules_still_hold():
     rng = np.random.default_rng(2)
     n = 30
     tickers = [f"F{i}" for i in range(n)]
@@ -49,10 +48,8 @@ def test_small_positions_are_removed_and_rules_still_hold(monkeypatch):
     r = pd.DataFrame(factor * rng.uniform(0.2, 1.2, n) + rng.normal(0, 0.006, (len(DATES), n)), index=DATES, columns=tickers)
     universe = pd.DataFrame({"bucket": ["equity"] * 20 + ["bonds"] * 10, "esg_label": 0}, index=tickers)
     spec = PortfolioSpec(risk_aversion=4, bucket_bounds={"equity": (0, 0.6)}, max_weight=0.25)
-    monkeypatch.setattr(portfolio, "MIN_POSITION", 0.0)
-    loose = build_portfolio(r, universe, spec).weights
-    monkeypatch.setattr(portfolio, "MIN_POSITION", 0.03)
-    tight = build_portfolio(r, universe, spec).weights
+    loose = build_portfolio(r, universe, spec, settings=PortfolioSettings(min_position=0.0)).weights
+    tight = build_portfolio(r, universe, spec, settings=PortfolioSettings(min_position=0.03)).weights
     assert len(tight) < len(loose) and tight.min() >= 0.03 - 1e-6
     assert abs(tight.sum() - 1) < 1e-8 and tight.max() <= 0.25 + 1e-6
     assert tight[universe.loc[tight.index, "bucket"] == "equity"].sum() <= 0.6 + 1e-6

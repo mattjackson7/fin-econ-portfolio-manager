@@ -9,7 +9,9 @@ from models.backtest import walk_forward
 from models.clients import EXAMPLE_INDIVIDUALS, EXAMPLE_INSTITUTIONS, IndividualProfile, InstitutionalProfile
 from models.estimation import covariance, equilibrium_returns, reference_weights
 from models.optimizer import mean_variance
-from models.portfolio import REFERENCE_MIX, InfeasibleSpec, build_portfolio, make_client_strategy
+from models.portfolio import (
+    REFERENCE_MIX, InfeasibleSpec, PortfolioSettings, build_portfolio, eligible_funds, make_client_strategy,
+)
 from models.spec import MARKET_RISK_AVERSION, PortfolioSpec, equity_cap, profile_to_spec
 
 # A fixed small universe, so these tests don't change when funds are added to data/.
@@ -175,3 +177,30 @@ def test_esg_score_rule_raises_average_and_explains_it():
     base.min_esg_score = 90  # higher than any fund
     with pytest.raises(InfeasibleSpec, match="ESG score"):
         build_portfolio(R, UNIVERSE, base)
+
+
+def test_settings_switch_each_design_choice():
+    spec = profile_to_spec(EXAMPLE_INDIVIDUALS[0])
+    default = build_portfolio(R, UNIVERSE, spec)
+    hist = build_portfolio(R, UNIVERSE, spec, settings=PortfolioSettings(expected_returns="historical"))
+    raw = build_portfolio(R, UNIVERSE, spec, settings=PortfolioSettings(shrink=False))
+    for res in (hist, raw):
+        assert abs(res.weights.sum() - 1) < 1e-8
+    assert not np.allclose(hist.expected_returns.reindex(default.weights.index).fillna(0),
+                           default.expected_returns.reindex(default.weights.index).fillna(0))
+    with pytest.raises(ValueError, match="expected_returns"):
+        build_portfolio(R, UNIVERSE, spec, settings=PortfolioSettings(expected_returns="guess"))
+
+
+def test_duplicates_used_only_when_asked():
+    u = UNIVERSE.assign(duplicate_of="")
+    u.loc["SPY", "duplicate_of"] = "ESGU"
+    spec = PortfolioSpec(risk_aversion=1, bucket_bounds={}, max_weight=1.0)
+    assert "SPY" not in build_portfolio(R, u, spec).weights.index
+    assert "SPY" not in eligible_funds(u, spec, R.columns).index
+    assert "SPY" in eligible_funds(u, spec, R.columns, skip_duplicates=False).index
+
+
+def test_equity_cap_line_can_be_changed():
+    assert equity_cap(0, short=0.1, long=0.7) == pytest.approx(0.1)
+    assert equity_cap(40, short=0.1, long=0.7) == pytest.approx(0.7)

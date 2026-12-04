@@ -5,13 +5,13 @@
 make_client_strategy wraps this in the standard strategy shape (past returns in, weights
 out), so a client's portfolio can be run through backtest.walk_forward like any benchmark.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import linprog
 
-from models.estimation import covariance, equilibrium_returns, reference_weights
+from models.estimation import covariance, equilibrium_returns, expected_returns, reference_weights
 from models.optimizer import mean_variance
 from models.spec import MARKET_RISK_AVERSION, PortfolioSpec
 from models.universe import load_universe  # noqa: F401  (re-exported for convenience)
@@ -37,6 +37,29 @@ MIN_POSITION = 0.02
 MAX_PRUNE_ROUNDS = 5
 
 
+@dataclass
+class PortfolioSettings:
+    """How portfolios are built. The defaults are the project's design; the other values exist
+    to test that each choice matters (report/robustness.py).
+
+    expected_returns: "equilibrium" (returns that make the reference portfolio optimal) or
+        "historical" (the average return in the window, as in textbook Markowitz).
+    shrink: Ledoit-Wolf shrinkage of the covariance (False = plain sample covariance).
+    skip_duplicates: leave out funds marked duplicate_of another fund.
+    min_position: smallest position kept (0 = keep every position).
+    reference_mix: share of each bucket in the reference portfolio.
+    """
+
+    expected_returns: str = "equilibrium"
+    shrink: bool = True
+    skip_duplicates: bool = True
+    min_position: float = MIN_POSITION
+    reference_mix: dict = field(default_factory=lambda: dict(REFERENCE_MIX))
+
+
+DEFAULT_SETTINGS = PortfolioSettings()
+
+
 class InfeasibleSpec(ValueError):
     """Raised when no portfolio can satisfy all of a client's rules at once."""
 
@@ -48,10 +71,14 @@ class PortfolioResult:
     explanation: list[str]  # spec.reasons, then which limits shaped the result
 
 
-def eligible_funds(universe: pd.DataFrame, spec: PortfolioSpec, available) -> pd.DataFrame:
+def eligible_funds(universe: pd.DataFrame, spec: PortfolioSpec, available, skip_duplicates: bool = True) -> pd.DataFrame:
     """Takes the universe, a spec and the tickers that have data; returns the universe rows
-    the client may hold (not excluded, not a duplicate of another fund)."""
-    dup = universe["duplicate_of"].fillna("") if "duplicate_of" in universe.columns else pd.Series("", universe.index)
+    the client may hold (not excluded, and unless skip_duplicates is False, not a duplicate
+    of another fund)."""
+    if skip_duplicates and "duplicate_of" in universe.columns:
+        dup = universe["duplicate_of"].fillna("")
+    else:
+        dup = pd.Series("", universe.index)
     available = set(available)
     keep = [t for t in universe.index if t in available and t not in spec.excluded_tickers and not dup[t]]
     return universe.loc[keep]
@@ -114,15 +141,17 @@ def explain_limits(w: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec) -> li
 
 
 def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: PortfolioSpec,
-                    start_weights: pd.Series | None = None) -> PortfolioResult:
+                    start_weights: pd.Series | None = None,
+                    settings: PortfolioSettings = DEFAULT_SETTINGS) -> PortfolioResult:
     """Takes daily fund returns (past window only), the universe and a client's spec;
     returns the client's portfolio with an explanation. start_weights (e.g. the last
-    rebalance's portfolio) only speeds up the solver.
+    rebalance's portfolio) only speeds up the solver; settings changes how the portfolio is
+    built (see PortfolioSettings; the defaults are the project's design).
 
     Funds with any missing return in the window (not yet launched) are left out, so funds
     with different start dates can share one universe."""
     returns = returns.dropna(axis=1, how="any")
-    funds = eligible_funds(universe, spec, returns.columns)
+    funds = eligible_funds(universe, spec, returns.columns, settings.skip_duplicates)
     funds = funds.assign(esg=esg_scores(funds, universe))
     check_feasible(funds, spec)
 
@@ -135,21 +164,25 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
         tickers = tickers.union(pd.Index(spec.liability_hedge), sort=False)
         hedge = pd.Series(spec.liability_hedge)
 
-    cov = covariance(returns[tickers])
-    w_ref = reference_weights(funds, REFERENCE_MIX)
-    mu = equilibrium_returns(cov, w_ref, MARKET_RISK_AVERSION)
+    cov = covariance(returns[tickers], shrink=settings.shrink)
+    if settings.expected_returns == "historical":
+        mu = expected_returns(returns[tickers])
+    elif settings.expected_returns == "equilibrium":
+        mu = equilibrium_returns(cov, reference_weights(funds, settings.reference_mix), MARKET_RISK_AVERSION)
+    else:
+        raise ValueError(f"Unknown expected_returns setting {settings.expected_returns!r}")
 
     weights = _optimize(funds, mu, cov, hedge, spec, start_weights)
     notes = []
     for _ in range(MAX_PRUNE_ROUNDS):
-        small = weights.index[weights < MIN_POSITION]
+        small = weights.index[weights < settings.min_position]
         if len(small) == 0:
             break
         kept = funds.drop(index=small)
         try:
             check_feasible(kept, spec)
         except InfeasibleSpec:
-            notes.append(f"Some positions are under {MIN_POSITION:.0%}: dropping them would break a limit.")
+            notes.append(f"Some positions are under {settings.min_position:.0%}: dropping them would break a limit.")
             break
         funds, weights = kept, _optimize(kept, mu, cov, hedge, spec, weights)
     weights = weights[weights > TOL]
@@ -194,14 +227,16 @@ def _project_hedge(hedge, cov, investable):
     return inside
 
 
-def make_client_strategy(universe: pd.DataFrame, spec: PortfolioSpec):
-    """Takes the universe and a spec; returns strategy(window) -> weights for walk_forward.
-    Each rebalance starts the solver from the previous rebalance's weights (faster)."""
+def make_client_strategy(universe: pd.DataFrame, spec: PortfolioSpec,
+                         settings: PortfolioSettings = DEFAULT_SETTINGS):
+    """Takes the universe, a spec and optional settings; returns strategy(window) -> weights
+    for walk_forward. Each rebalance starts the solver from the previous rebalance's weights
+    (faster)."""
     last = {"weights": None}
 
     def strategy(window: pd.DataFrame) -> pd.Series:
         try:
-            last["weights"] = build_portfolio(window, universe, spec, last["weights"]).weights
+            last["weights"] = build_portfolio(window, universe, spec, last["weights"], settings).weights
             return last["weights"]
         except InfeasibleSpec as e:
             raise InfeasibleSpec(f"Rebalance after {window.index[-1].date()}: {e} Funds with full history "

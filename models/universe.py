@@ -139,7 +139,8 @@ def apply_overrides(df: pd.DataFrame, overrides_file=OVERRIDES_FILE) -> pd.DataF
     return df.reset_index()
 
 
-def mark_duplicates(df: pd.DataFrame, prices: pd.DataFrame, overrides_file=OVERRIDES_FILE) -> pd.DataFrame:
+def mark_duplicates(df: pd.DataFrame, prices: pd.DataFrame, overrides_file=OVERRIDES_FILE,
+                    threshold: float = DUPLICATE_CORRELATION) -> pd.DataFrame:
     """Takes the universe table and daily prices; returns the table with `duplicate_of` set.
 
     Two funds are linked if they share a category and ESG label and their daily returns are
@@ -172,7 +173,7 @@ def mark_duplicates(df: pd.DataFrame, prices: pd.DataFrame, overrides_file=OVERR
         for b in tickers[i + 1:]:
             same_kind = (info.loc[a, "category"] == info.loc[b, "category"]
                          and info.loc[a, "esg_label"] == info.loc[b, "esg_label"])
-            if same_kind and corr.loc[a, b] > DUPLICATE_CORRELATION:
+            if same_kind and corr.loc[a, b] > threshold:
                 parent[root(b)] = root(a)
 
     groups = {}

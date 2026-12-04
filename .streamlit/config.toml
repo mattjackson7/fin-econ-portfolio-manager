@@ -3,6 +3,60 @@ runOnSave = true
 headless = true
 enableCORS = false
 enableXsrfProtection = false
+enableStaticServing = true  # serves app/static/ (the dashboard's fonts)
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+# Dashboard theme. The design tokens live in app/ui/tokens.py; keep these colours in step.
+[theme]
+base = "light"
+primaryColor = "#174A33"
+backgroundColor = "#F4F1EA"
+secondaryBackgroundColor = "#ECE8DF"
+textColor = "#16201B"
+borderColor = "#E0DACE"
+showWidgetBorder = true
+linkColor = "#174A33"
+linkUnderline = false
+greenColor = "#1F6B46"
+redColor = "#A24E3C"
+font = "Jost, 'Helvetica Neue', Arial, sans-serif"
+headingFont = "Newsreader, Georgia, serif"
+baseFontSize = 15
+baseRadius = "10px"
+buttonRadius = "10px"
+
+[[theme.fontFaces]]
+family = "Jost"
+url = "app/static/fonts/Jost.woff2"
+weight = "100 900"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Jost"
+url = "app/static/fonts/Jost-Italic.woff2"
+weight = "100 900"
+style = "italic"
+
+[[theme.fontFaces]]
+family = "Newsreader"
+url = "app/static/fonts/Newsreader.woff2"
+weight = "200 800"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Newsreader"
+url = "app/static/fonts/Newsreader-Italic.woff2"
+weight = "200 800"
+style = "italic"
+
+[theme.sidebar]
+backgroundColor = "#0F1D18"
+secondaryBackgroundColor = "#1A2A24"
+textColor = "#E8EDE9"
+primaryColor = "#E8EDE9"
+borderColor = "#22332C"

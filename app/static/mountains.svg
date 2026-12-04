@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 300" preserveAspectRatio="xMidYMax slice">
+  <defs>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".38" stop-color="#fff" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="m"><rect width="260" height="300" fill="url(#fade)"/></mask>
+    <linearGradient id="peak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A5047"/>
+      <stop offset=".55" stop-color="#1B2C25"/>
+      <stop offset="1" stop-color="#0F1C17"/>
+    </linearGradient>
+    <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E9EEEA" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#C7D2CB" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0A1511" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0A1511" stop-opacity=".95"/>
+    </linearGradient>
+  </defs>
+  <g mask="url(#m)">
+    <!-- far range -->
+    <path d="M0 176 L20 162 L38 170 L58 146 L72 156 L88 140 L100 150 L260 168 L260 300 L0 300Z" fill="#1A2B24" opacity=".8"/>
+    <path d="M150 300 L190 150 L208 138 L224 152 L242 132 L260 142 L260 300Z" fill="#17271F" opacity=".9"/>
+    <!-- main peak -->
+    <path d="M20 300 L64 196 L86 170 L104 128 L120 96 L132 72 L140 82 L150 78 L166 112 L184 132 L206 168 L236 204 L260 222 L260 300Z" fill="url(#peak)"/>
+    <!-- light on the western faces -->
+    <path d="M132 72 L120 96 L112 116 L120 110 L116 132 L126 116 L129 138 L134 110 L138 84Z" fill="url(#snow)"/>
+    <path d="M140 82 L150 78 L158 96 L152 98 L150 112 L144 98 L141 104Z" fill="url(#snow)" opacity=".55"/>
+    <path d="M104 128 L96 150 L104 146 L100 166 L110 140 L112 124Z" fill="url(#snow)" opacity=".45"/>
+    <path d="M166 112 L172 126 L168 128 L174 146 L162 124Z" fill="url(#snow)" opacity=".3"/>
+    <!-- foreground ridges -->
+    <path d="M0 300 L0 212 L16 202 L34 214 L54 196 L78 222 L104 244 L128 270 L144 300Z" fill="#0C1813"/>
+    <path d="M96 300 L138 262 L164 244 L188 252 L214 236 L240 246 L260 238 L260 300Z" fill="#09130F"/>
+    <rect width="260" height="300" fill="url(#haze)"/>
+  </g>
+</svg>

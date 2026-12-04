@@ -14,7 +14,7 @@ An automated portfolio manager that turns a client's profile (wealth, risk toler
 
 ## Project layout
 
-- `app/` Streamlit dashboard. `Home.py` is the entry page. To add pages, create `app/pages/` and put one file per page in it.
+- `app/` Streamlit dashboard. `Home.py` is the entry point; pages are in `app/views/`. See `app/README.md`.
 - `models/` Client intake and profiles, policy rules, fund universe, estimation, optimizer, portfolio construction, benchmarks, backtest, evaluation, metrics, and the link to the Fed project. See `models/README.md`.
 - `data/` Fund data from Bloomberg, the generated fund list (`universe.csv`), prices (`prices.csv`), U.S. macro data (`macro.csv`) and the scripts that build them. See `data/README.md`.
 - `tests/` Automated checks for the model code (`python3 -m pytest`).

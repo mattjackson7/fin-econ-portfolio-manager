@@ -358,14 +358,23 @@ def read_env_file(path=None) -> dict:
     return values
 
 
+def _clean(value) -> str | None:
+    """Removes spaces and surrounding quotes, which are easy to paste into a secret by mistake."""
+    if value is None:
+        return None
+    value = str(value).strip().strip("'\"").strip()
+    return value or None
+
+
 def _setting(name: str, secrets, env_file) -> str | None:
-    """Looks up a setting in Streamlit secrets, then the environment, then the .env file."""
+    """Looks up a setting in Streamlit secrets, then the environment (e.g. a Codespaces secret), then
+    the .env file. Surrounding quotes and spaces are removed."""
     try:
         if secrets is not None and name in secrets:
-            return secrets[name]
+            return _clean(secrets[name])
     except Exception:  # no secrets file
         pass
-    return os.environ.get(name) or read_env_file(env_file).get(name) or None
+    return _clean(os.environ.get(name)) or _clean(read_env_file(env_file).get(name))
 
 
 def api_key(secrets=None, env_file=None) -> str | None:

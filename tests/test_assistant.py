@@ -121,3 +121,10 @@ def test_page_without_a_key_explains_how_to_add_one(monkeypatch, tmp_path):
     assert not at.exception
     shown = " ".join([m.value for m in at.markdown] + [str(getattr(e, "value", "")) for e in at.main])
     assert "OPENAI_API_KEY" in shown
+
+
+def test_quotes_and_spaces_around_keys_are_ignored(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENAI_API_KEY", ' "sk-abc" ')
+    assert assistant.api_key({}, tmp_path / "none.env") == "sk-abc"
+    monkeypatch.setenv("OPENAI_API_KEY", "''")
+    assert assistant.api_key({}, tmp_path / "none.env") is None

@@ -22,11 +22,15 @@ MIDPOINT_TOLERANCE = 5.5
 TOLERANCE_POINTS_PER_HALVING = 2.0
 
 # Horizon sets the most the client may hold in equity: a straight line from
-# EQUITY_CAP_SHORT at horizon 0 to EQUITY_CAP_LONG at LONG_HORIZON years or more.
+# EQUITY_CAP_SHORT at horizon 0 to EQUITY_CAP_LONG at LONG_HORIZON years or more. A client can
+# set their own limit instead (IndividualProfile.equity_limit, 0 to 100%), whatever the horizon.
 EQUITY_CAP_SHORT = 0.20
-EQUITY_CAP_LONG = 0.90
+EQUITY_CAP_LONG = 1.00
 LONG_HORIZON = 30
 REAL_ASSETS_CAP = 0.15  # gold + real estate, for everyone without a policy range
+# Crypto (the bitcoin ETF) is volatile and has a short history, so it is kept to a small share.
+# Clients who don't want it exclude the "crypto" category.
+CRYPTO_CAP = 0.10
 
 # Risk capacity: funded ratio (resources / cost of essential goals) mapped linearly to a
 # 1-10 tolerance between these points. The client's tolerance used is the lower of what
@@ -88,7 +92,8 @@ def capacity_tolerance(funded: float) -> float:
 
 def _default_buckets(eq_cap: float) -> dict[str, tuple[float, float]]:
     """Takes an equity cap; returns bucket bounds with bonds taking whatever is left."""
-    return {"equity": (0.0, eq_cap), "bonds": (0.0, 1.0), "real_assets": (0.0, REAL_ASSETS_CAP)}
+    return {"equity": (0.0, eq_cap), "bonds": (0.0, 1.0), "real_assets": (0.0, REAL_ASSETS_CAP),
+            "crypto": (0.0, CRYPTO_CAP)}
 
 
 def individual_spec(p: IndividualProfile) -> PortfolioSpec:
@@ -121,7 +126,13 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         reasons.append("Warning: the goals cannot be met at any reasonable return. Revise goals or savings.")
 
     eq_cap = equity_cap(hz)
-    reasons.append(f"Equity capped at {eq_cap:.0%} because of the {hz:.0f}-year horizon.")
+    if p.equity_limit is not None:
+        reasons.append(f"Equity limited to {p.equity_limit:.0%} by the client's choice (the {hz:.0f}-year horizon "
+                       f"alone would allow {eq_cap:.0%}). This is the most allowed; risk tolerance decides how much "
+                       f"is actually held.")
+        eq_cap = float(p.equity_limit)
+    else:
+        reasons.append(f"Equity capped at {eq_cap:.0%} because of the {hz:.0f}-year horizon.")
     return PortfolioSpec(
         risk_aversion=tolerance_to_risk_aversion(tolerance),
         bucket_bounds=_default_buckets(eq_cap),

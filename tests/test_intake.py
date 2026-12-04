@@ -4,6 +4,7 @@ from models.clients import EXAMPLE_INDIVIDUALS
 from models.intake import (
     FIELDS, is_complete, json_schema, missing, new_intake, set_values, summary, to_profile,
 )
+from models import intake as model
 from models.spec import profile_to_spec
 from models.universe import load_universe
 
@@ -33,7 +34,7 @@ def test_valid_values_are_kept_even_when_others_fail():
         "age": 30,
         "investable_assets": -5,  # negative
         "goals": [{"name": "Car", "amount": 20_000, "start_age": 25}],  # before current age
-        "excluded_categories": ["crypto"],  # not a category
+        "excluded_categories": ["tobacco"],  # not a category
         "favourite_colour": "blue",  # not a variable
     })
     assert intake["age"] == 30
@@ -107,3 +108,23 @@ def test_monthly_goal_needs_an_end_age():
     errors = set_values(intake, {"age": 31, "goals": [{"name": "Retirement income", "amount": 5000, "start_age": 60,
                                                         "per_year": 12}]})
     assert errors and "end_age" in errors[0] and intake["goals"] is None
+
+
+def test_questions_for_portfolio_asks_everything_at_once_and_settles_risk():
+    intake = model.new_intake("individual")
+    first = [f.name for f in model.questions_for_portfolio(intake)]
+    assert first == ["age", "investable_assets", "goals", "annual_savings", "savings_until_age",
+                     "max_loss", "stock_share", "self_rating"]
+    # Answering exactly those (with risk answers that disagree) is always enough for a portfolio.
+    assert model.set_values(intake, {
+        "age": 40, "investable_assets": 200_000, "annual_savings": 0, "savings_until_age": 40,
+        "goals": [{"name": "Home", "amount": 100_000, "start_age": 45}],
+        "max_loss": 0.05, "stock_share": 0.95, "self_rating": 9}) == []
+    assert model.is_complete(intake) and model.questions_for_portfolio(intake) == []
+
+
+def test_questions_for_portfolio_only_asks_what_is_left():
+    intake = model.new_intake("individual")
+    model.set_values(intake, {"age": 30, "investable_assets": 10_000, "max_loss": 0.2, "annual_savings": 5_000})
+    assert [f.name for f in model.questions_for_portfolio(intake)] == ["goals", "savings_until_age", "stock_share",
+                                                                       "self_rating"]

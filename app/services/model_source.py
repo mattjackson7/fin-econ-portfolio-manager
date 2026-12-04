@@ -21,26 +21,34 @@ import pandas as pd
 import streamlit as st
 
 from models import account as acc
+from models import fx as fx_model
+from models import risk_measures as rm
+from models import shocks
 from models.estimation import daily_returns, reference_weights
-from models.frontier import efficient_frontier, estimates, risk_return
+from models.frontier import efficient_frontier, estimates, fund_points, min_variance_point, risk_return, tangency
 from models.intake import is_complete, to_profile
 from models.macro import estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios
 from models.metrics import performance_summary
 from models.portfolio import REFERENCE_MIX, build_portfolio, make_client_strategy
 from models.projection import goal_probabilities, growth_projection, real_return, simulate
+from models.rates import market_risk_free
 from models.spec import profile_to_spec
 from models.universe import PRICES_FILE, load_universe
 from services import profile
+from services.source import RF_OVERRIDE
 from services.contracts import (
-    HORIZONS, PERIODS, Assessment, EfficientFrontier, Exposure, GoalOutlook, GrowthProjection, Holding,
-    Optimization, PerformanceHistory, PortfolioValue, ProposedTrade, RealizedStats, RiskReturn, Slice,
+    HORIZONS, PERIODS, Assessment, EfficientFrontier, Exposure, FactorImpact, FundImpact, FundPoint, FxExposure,
+    FundDetail, GoalChange, GoalOutlook, GrowthProjection, Holding, Optimization, PerformanceHistory, PortfolioValue,
+    ProposedTrade, RealizedStats, RiskFreeRate, RiskMeasures, RiskReturn, ScenarioOutcome, Slice, TailRisk,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "report" / "results"
+LINKS_FILE = ROOT / "data" / "fund_links.csv"  # each fund's official fact page (issuer website)
 WINDOW = 504  # two years of daily returns, as in the backtests
 BENCHMARK = {"SPY": 0.6, "AGG": 0.4}  # the 60/40 line drawn beside realized performance
 SHOCK_AWARE = " (shock-aware)"
+SCENARIO_YEARS = 10  # projections drawn beside a shock
 
 
 def available() -> bool:
@@ -50,14 +58,30 @@ def available() -> bool:
 
 @st.cache_resource(show_spinner=False)
 def _market() -> dict:
-    """Loads the data every client shares: universe, returns, cash rate, fund sensitivities."""
+    """Loads the data every client shares: universe, prices, returns, macro and market sensitivities."""
     universe = load_universe()
     prices = pd.read_csv(PRICES_FILE, index_col=0, parse_dates=True)
     returns = daily_returns(prices)
     macro = load_macro()
     betas = scenario_betas(estimate_sensitivities(prices, macro), universe, market_betas(prices))
-    return {"universe": universe, "returns": returns, "risk_free": float(macro["policy_rate"].iloc[-1]) / 100,
-            "betas": betas}
+    factors = fx_model.load_factors() if fx_model.FACTORS_FILE.exists() else None
+    shock_betas = shocks.market_betas(prices, factors) if factors is not None else None
+    return {"universe": universe, "prices": prices, "returns": returns, "betas": betas, "factors": factors,
+            "shock_betas": shock_betas}
+
+
+@st.cache_resource(show_spinner=False)
+def _links() -> pd.DataFrame:
+    """ticker -> issuer, url (data/fund_links.csv); empty if the file is missing."""
+    if not LINKS_FILE.exists():
+        return pd.DataFrame(columns=["issuer", "url"])
+    return pd.read_csv(LINKS_FILE, index_col="ticker")
+
+
+@st.cache_resource(show_spinner=False, ttl=24 * 3600)
+def _market_rate():
+    """Today's 3-month Treasury bill yield (FRED), checked once a day; the saved rate if offline."""
+    return market_risk_free()
 
 
 @dataclass
@@ -72,11 +96,16 @@ class ClientFigures:
     projections: dict  # horizon -> growth_projection
     goals: list  # [(name, probability)]
     scenarios: dict  # name -> portfolio impact
+    est: object  # frontier.Estimates: the optimizer's expected returns and covariance
+    min_var: dict  # the least risky portfolio within the client's limits
+    funds: pd.DataFrame  # each eligible fund's volatility and expected return
+    plan: dict  # inputs for projections: wealth, goals, age, savings
 
 
 @st.cache_data(show_spinner="Running the portfolio model...", max_entries=20)
-def _client(intake_json: str) -> ClientFigures:
-    """Takes the client's answers (as JSON, so they can key the cache); returns every figure."""
+def _client(intake_json: str, risk_free: float) -> ClientFigures:
+    """Takes the client's answers (as JSON, so they can key the cache) and the market cash rate;
+    returns every figure."""
     m = _market()
     universe, returns = m["universe"], m["returns"]
     answers = json.loads(intake_json)
@@ -86,8 +115,13 @@ def _client(intake_json: str) -> ClientFigures:
     account = acc.simulate_account(returns, make_client_strategy(universe, spec), prof.wealth)
     window = returns.iloc[-WINDOW:]
     result = build_portfolio(window, universe, spec, account.weights)
-    est = estimates(window, universe, spec, m["risk_free"])
+    est = estimates(window, universe, spec, risk_free)
     current_rr, target_rr = risk_return(account.weights, est), risk_return(result.weights, est)
+    min_var = min_variance_point(est, spec)
+    frontier = efficient_frontier(est, spec)
+    frontier = pd.concat([pd.DataFrame([{k: min_var[k] for k in ("volatility", "expected_return")}]), frontier])
+    frontier = frontier.sort_values("volatility").drop_duplicates()
+    frontier = frontier[frontier["expected_return"].cummax() == frontier["expected_return"]].reset_index(drop=True)
 
     savings_years = max((prof.savings_until_age or prof.age) - prof.age, 0)
     sim = simulate(prof.wealth, prof.goals, prof.age, real_return(current_rr["expected_return"]),
@@ -96,14 +130,88 @@ def _client(intake_json: str) -> ClientFigures:
                  for name, shock in standard_scenarios().items()}
     return ClientFigures(
         account=account, target=result.weights, explanation=result.explanation, current_rr=current_rr,
-        target_rr=target_rr, frontier=efficient_frontier(est, spec), risk_free=m["risk_free"],
+        target_rr=target_rr, frontier=frontier, risk_free=risk_free,
         projections={h: growth_projection(sim, h) for h in HORIZONS}, goals=goal_probabilities(sim),
-        scenarios=scenarios,
+        scenarios=scenarios, est=est, min_var=min_var, funds=fund_points(est),
+        plan={"wealth": prof.wealth, "goals": prof.goals, "age": prof.age, "savings": prof.annual_savings,
+              "savings_years": savings_years},
     )
 
 
-def _rr(d: dict) -> RiskReturn:
-    return RiskReturn(expected_return=d["expected_return"], volatility=d["volatility"], sharpe=d["sharpe"])
+def _projection(p: dict, start_year: int) -> GrowthProjection:
+    return GrowthProjection(years=tuple(start_year + k for k in p["years"]), median=tuple(p["median"]),
+                            lower=tuple(p["lower"]), upper=tuple(p["upper"]), likelihood=p["likelihood"],
+                            annual_return=p["median_return"])
+
+
+@st.cache_data(show_spinner=False, max_entries=60)
+def _risk(intake_json: str, risk_free: float, confidence: float, horizon_days: int) -> dict:
+    """VaR and expected shortfall of the current and optimized portfolios."""
+    f, returns = _client(intake_json, risk_free), _market()["returns"]
+    mu = f.est.risk_free + f.est.excess_returns
+    out = {}
+    for name, w in (("current", f.account.weights), ("optimized", f.target)):
+        h = rm.historical(w, returns, confidence, horizon_days)
+        p = rm.parametric(w, mu, f.est.cov, confidence, horizon_days)
+        out[name] = (h, TailRisk(var=h.var, es=h.es, var_parametric=p.var, es_parametric=p.es))
+    return out
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _fx(intake_json: str, risk_free: float, which: str) -> dict:
+    f, m = _client(intake_json, risk_free), _market()
+    w = f.account.weights if which == "current" else f.target
+    return fx_model.exposure(w, m["prices"], m["factors"]["dollar"], m["universe"])
+
+
+@st.cache_data(show_spinner="Running the scenario...", max_entries=60)
+def _scenario(intake_json: str, risk_free: float, preset: str | None, shock_json: str, co_move: bool,
+              which: str) -> ScenarioOutcome:
+    """A shock applied to a copy of the current or optimized portfolio, with projections and goal
+    chances before and after. Nothing about the client is changed."""
+    f, m = _client(intake_json, risk_free), _market()
+    u = m["universe"]
+    w = f.account.weights if which == "current" else f.target
+    rr = f.current_rr if which == "current" else f.target_rr
+    r = shocks.run(w, preset, json.loads(shock_json), macro_betas=m["betas"], mb=m["shock_betas"],
+                   prices=m["prices"], universe=u, factors=m["factors"], co_move=co_move)
+    value = float(f.account.values.iloc[-1])
+    plan = f.plan
+    args = dict(goals=plan["goals"], age=plan["age"], expected_return=real_return(rr["expected_return"]),
+                volatility=rr["volatility"], years=max(HORIZONS), annual_savings=plan["savings"],
+                savings_years=plan["savings_years"])
+    base, hit = simulate(value, **args), simulate(value * (1 + r.impact), **args)
+    year = date.today().year
+    before, after = dict(goal_probabilities(base)), dict(goal_probabilities(hit))
+    given = set(shocks.clean_shock(shocks.PRESETS[preset].shock if preset else json.loads(shock_json)))
+    given |= {"credit"} if "credit_spread" in given else set()
+    factors = []
+    for k, c in r.by_factor.sort_values(key=abs, ascending=False).items():
+        if abs(c) < 0.0005:
+            continue
+        mv = r.moves.get(k, 0.0)
+        text = (f"{mv:+.2f} pts" if k in shocks.MACRO_FACTORS else f"{mv:+.1%}").replace("-", "−")
+        label = shocks.LABELS.get(k, k)
+        factors.append(FactorImpact(label=label[0].upper() + label[1:], move=text, contribution=float(c),
+                                    implied=k in shocks.MARKET_FACTORS and k not in given))
+    funds = tuple(FundImpact(ticker=t, name=str(u.loc[t, "name"]) if t in u.index else t, weight=float(row["weight"]),
+                             fund_return=float(row["fund_return"]), contribution=float(row["contribution"]))
+                  for t, row in r.by_fund.sort_values("contribution").iterrows())
+    return ScenarioOutcome(
+        name=r.name, description=r.description, portfolio=which, impact=r.impact, value_before=value, funds=funds,
+        factors=tuple(factors), explanation=tuple(r.explanation), kind=r.kind,
+        history=f.account.values.copy(),
+        base=_projection(growth_projection(base, SCENARIO_YEARS), year),
+        shocked=_projection(growth_projection(hit, SCENARIO_YEARS), year),
+        goals=tuple(GoalChange(n, before[n], after[n]) for n in before if not n.startswith("Emergency")),
+    )
+
+
+def _rr(d: dict, risk_free: float) -> RiskReturn:
+    """A portfolio's expected return and volatility, with its Sharpe ratio at the given risk-free rate."""
+    vol = d["volatility"]
+    return RiskReturn(expected_return=d["expected_return"], volatility=vol,
+                      sharpe=(d["expected_return"] - risk_free) / vol if vol > 0 else None)
 
 
 def _results(name: str) -> pd.DataFrame | None:
@@ -126,15 +234,60 @@ class ModelSource:
     connected = True
 
     def _figures(self) -> ClientFigures | None:
+        key = self._key()
+        return None if key is None else _client(key, _market_rate().rate)
+
+    def _key(self) -> str | None:
         answers = profile.intake()
-        if not is_complete(answers):
-            return None
-        return _client(json.dumps(answers, sort_keys=True, default=str))
+        return json.dumps(answers, sort_keys=True, default=str) if is_complete(answers) else None
 
     def whatif_context(self):
         """For what-if questions: (universe, recent daily returns, cash rate)."""
         m = _market()
-        return m["universe"], m["returns"].iloc[-WINDOW:], m["risk_free"]
+        return m["universe"], m["returns"].iloc[-WINDOW:], _market_rate().rate
+
+    # ---- Risk-free rate ----
+    def risk_free(self) -> RiskFreeRate:
+        """The rate in use: the client's override if they set one on Optimize, else today's T-bill yield."""
+        market = _market_rate()
+        override = st.session_state.get(RF_OVERRIDE)
+        rate = float(override) if isinstance(override, (int, float)) else market.rate
+        return RiskFreeRate(rate=rate, market_rate=market.rate, as_of=market.as_of, source=market.source,
+                            live=market.live, overridden=isinstance(override, (int, float)))
+
+    # ---- Risk, currency and scenarios ----
+    def risk_measures(self, confidence: float, horizon_days: int) -> RiskMeasures | None:
+        key = self._key()
+        if key is None:
+            return None
+        out = _risk(key, _market_rate().rate, confidence, horizon_days)
+        h = out["current"][0]
+        label = next((k for k, v in rm.HORIZONS.items() if v == horizon_days), f"{horizon_days} days")
+        return RiskMeasures(confidence=confidence, horizon_days=horizon_days, horizon_label=label,
+                            value=self.value().value, current=out["current"][1], optimized=out["optimized"][1],
+                            returns=h.returns, start=h.start, end=h.end, days=h.days, short_history=h.short_history)
+
+    def fx_exposure(self, which: str = "current") -> FxExposure | None:
+        key = self._key()
+        if key is None or _market()["factors"] is None:
+            return None
+        e = _fx(key, _market_rate().rate, which)
+        return FxExposure(currency_exposure=e["currency_exposure"], hedge_ratio=e["hedge_ratio"],
+                          safe_haven_part=e["safe_haven_part"], foreign_share=e["foreign_share"],
+                          volatility=e["volatility"], volatility_currency_hedged=e["volatility_currency_hedged"],
+                          volatility_min_variance=e["volatility_min_variance"], as_of=e["as_of"], weeks=e["weeks"],
+                          by_fund=tuple((t, float(r["weight"]), float(r["exposure"])) for t, r in e["by_fund"].iterrows()),
+                          explanation=tuple(e["explanation"]))
+
+    def scenario(self, preset: str | None = None, shock: dict | None = None, co_move: bool = True,
+                 portfolio: str = "current") -> ScenarioOutcome | None:
+        """A shock (a preset key from models/shocks.PRESETS, or a custom shock) applied to a copy of the
+        current or optimized portfolio. Returns None until the profile is complete."""
+        key = self._key()
+        if key is None or _market()["shock_betas"] is None:
+            return None
+        return _scenario(key, _market_rate().rate, preset, json.dumps(shocks.clean_shock(shock), sort_keys=True),
+                         bool(co_move), "optimized" if portfolio == "optimized" else "current")
 
     def fund_info(self, tickers=None, category=None) -> list[dict]:
         """For the assistant: facts about funds in the universe (by ticker or category), and the
@@ -160,8 +313,37 @@ class ModelSource:
                     "duplicate_of": r.get("duplicate_of") or None}
             if held is not None:
                 info["client_weight"] = round(float(held.get(t, 0.0)), 4)
+            if t in _links().index:
+                info["fact_url"] = _links().loc[t, "url"]
             out.append(info)
         return out
+
+    def fund_detail(self, ticker: str) -> FundDetail | None:
+        """Facts about one fund, its official page, the client's weight and its last year of returns."""
+        m = _market()
+        u = m["universe"]
+        t = (ticker or "").upper()
+        if t not in u.index:
+            return None
+        r = u.loc[t]
+
+        def num(col):
+            v = r.get(col)
+            return None if pd.isna(v) else float(v)
+
+        prices = m["prices"][t].dropna() if t in m["prices"] else pd.Series(dtype=float)
+        year = prices.loc[prices.index[-1] - pd.DateOffset(years=1):] if len(prices) else prices
+        one_year = (year / year.iloc[0] - 1) if len(year) > 20 else None
+        f = self._figures()
+        links = _links()
+        return FundDetail(
+            ticker=t, name=str(r["name"]), issuer=links.loc[t, "issuer"] if t in links.index else None,
+            asset_class=str(r["bucket"]), category=str(r["category"]), expense_ratio=num("expense_ratio"),
+            esg_score=num("esg_score"), assets_millions=num("total_net_assets"),
+            inception=None if pd.isna(r.get("inception_date")) else str(r["inception_date"]),
+            morningstar=num("morningstar_rating"),
+            client_weight=float(f.account.weights.get(t, 0.0)) if f is not None else None,
+            fact_url=links.loc[t, "url"] if t in links.index else None, one_year=one_year)
 
     def performance_report(self) -> dict | None:
         """For the assistant: the demo account's value and returns, realized statistics, the 60/40
@@ -222,7 +404,7 @@ class ModelSource:
         r = f.account.returns.loc[acc.period_start(f.account.returns.index, period):]
         if len(r) < 2:
             return None
-        s = performance_summary(r)
+        s = performance_summary(r, rf=self.risk_free().rate)
         return RealizedStats(annual_return=s["Annual return"], volatility=s["Annual volatility"],
                              sharpe=s["Sharpe ratio"], max_drawdown=s["Max drawdown"])
 
@@ -246,19 +428,26 @@ class ModelSource:
 
     # ---- Expected ----
     def frontier(self) -> EfficientFrontier | None:
+        """The frontier with the current, optimized, minimum-variance and tangency portfolios. Sharpe
+        ratios and the capital market line use the risk-free rate in use (risk_free())."""
         f = self._figures()
         if f is None:
             return None
-        return EfficientFrontier(volatility=tuple(f.frontier["volatility"]),
-                                 expected_return=tuple(f.frontier["expected_return"]),
-                                 current=_rr(f.current_rr), optimal=_rr(f.target_rr), risk_free_rate=f.risk_free)
+        rf = self.risk_free().rate
+        tan = tangency(f.frontier, rf)
+        return EfficientFrontier(
+            volatility=tuple(f.frontier["volatility"]), expected_return=tuple(f.frontier["expected_return"]),
+            current=_rr(f.current_rr, rf), optimal=_rr(f.target_rr, rf), risk_free_rate=rf,
+            tangency=_rr(tan, rf) if tan else None, min_variance=_rr(f.min_var, rf),
+            funds=tuple(FundPoint(t, float(r["volatility"]), float(r["expected_return"])) for t, r in f.funds.iterrows()))
 
     def optimization(self, intake: dict) -> Optimization | None:
         f = self._figures()
         if f is None:
             return None
-        return Optimization(current_weights=f.account.weights, target_weights=f.target, current=_rr(f.current_rr),
-                            optimized=_rr(f.target_rr), frontier=self.frontier(), explanation=tuple(f.explanation))
+        rf = self.risk_free().rate
+        return Optimization(current_weights=f.account.weights, target_weights=f.target, current=_rr(f.current_rr, rf),
+                            optimized=_rr(f.target_rr, rf), frontier=self.frontier(), explanation=tuple(f.explanation))
 
     def projection(self, intake: dict, years: int) -> GrowthProjection | None:
         f = self._figures()

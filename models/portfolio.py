@@ -17,8 +17,9 @@ from models.spec import MARKET_RISK_AVERSION, PortfolioSpec
 from models.universe import load_universe  # noqa: F401  (re-exported for convenience)
 
 # The reference portfolio: a standard balanced mix. A client with the market's risk
-# aversion and no binding limits ends up holding exactly this.
-REFERENCE_MIX = {"equity": 0.60, "bonds": 0.35, "real_assets": 0.05}
+# aversion and no binding limits ends up holding exactly this. Crypto gets a token 1%, so its
+# expected return reflects a small place in a balanced portfolio, not its recent run.
+REFERENCE_MIX = {"equity": 0.60, "bonds": 0.34, "real_assets": 0.05, "crypto": 0.01}
 
 def esg_scores(funds: pd.DataFrame, universe: pd.DataFrame) -> pd.Series:
     """Takes the eligible funds and the full universe; returns each fund's ESG score (1-100).

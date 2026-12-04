@@ -80,3 +80,4 @@ XLC,State Street Communication Services Select Sector SPDR ETF,Equity,equity,sec
 MBB,iShares MBS ETF,Fixed Income,bonds,mortgage_bonds,0,,,35565.46658,35565.46658,0.04,2007-03-16,5.0,0.308615491,ETF data.csv
 PBW,Invesco WilderHill Clean Energy ETF,Equity,equity,clean_energy,0,45.31808685,,239.9385565,239.9385565,0.63,2005-03-03,1.0,0.229638797,ETF data.csv
 ICLN,iShares Global Clean Energy ETF,Equity,equity,clean_energy,0,67.59325044,,1796.530167,1796.530167,0.38,2008-06-25,4.0,0.072344701,ETF data.csv
+IBIT,iShares Bitcoin Trust ETF,Alternative,crypto,crypto,0,,,42875.41248,42875.41248,0.25,2024-01-05,,,ETF data.csv

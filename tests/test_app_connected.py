@@ -8,7 +8,7 @@ from models.intake import new_intake, set_values
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRY = str(ROOT / "app" / "Home.py")
-PAGES = ["views/portfolio.py", "views/optimize.py", "views/research.py", "views/trade.py", "views/goals.py",
+PAGES = ["views/portfolio.py", "views/optimize.py", "views/scenarios.py", "views/research.py", "views/trade.py", "views/goals.py",
          "views/settings.py", "views/home.py"]
 
 pytestmark = pytest.mark.skipif(not (ROOT / "data" / "prices.csv").exists(), reason="no price data")

@@ -46,7 +46,9 @@ def main() -> None:
     if new:
         print(f"Downloading {len(new)} funds: {', '.join(new)}")
         fresh = download(new)
-        prices = fresh if existing.empty else existing.join(fresh, how="outer")
+        # new funds take the existing dates, so adding a fund never adds days on which only it has
+        # a price (the other funds would show zero returns); --refresh moves everyone forward
+        prices = fresh if existing.empty else existing.join(fresh, how="left")
     else:
         print("All funds already downloaded. Use --refresh to re-download everything.")
         prices = existing

@@ -45,7 +45,7 @@ with side:
     with ui.card("frontier"):
         ui.card_title("Efficient frontier", "Expected")
         frontier = source.frontier()
-        ui.chart(charts.frontier(frontier) if frontier else None, height=236,
+        ui.chart(charts.frontier(frontier, compact=True) if frontier else None, height=236,
                  empty="Drawn from expected returns and the covariance matrix.",
                  x_title="Volatility", y_title="Expected return")
 

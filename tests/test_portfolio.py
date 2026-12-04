@@ -204,3 +204,57 @@ def test_duplicates_used_only_when_asked():
 def test_equity_cap_line_can_be_changed():
     assert equity_cap(0, short=0.1, long=0.7) == pytest.approx(0.1)
     assert equity_cap(40, short=0.1, long=0.7) == pytest.approx(0.7)
+
+
+# ---- the client's own equity limit ----
+
+def _young_aggressive(**kw):
+    return IndividualProfile("Bold", age=25, wealth=500_000, risk_tolerance=10.0,
+                             goals=[g.Goal("Retirement", 1_000_000, start=65)], **kw)
+
+
+def test_long_horizon_allows_all_equity():
+    assert equity_cap(40) == pytest.approx(1.0)
+    assert profile_to_spec(_young_aggressive()).bucket_bounds["equity"] == (0.0, pytest.approx(1.0))
+
+
+def test_equity_limit_replaces_the_horizon_cap_both_ways():
+    short = IndividualProfile("Soon", age=40, wealth=500_000, risk_tolerance=9.0,
+                              goals=[g.Goal("Home", 100_000, start=43)], equity_limit=1.0)
+    spec = profile_to_spec(short)
+    assert spec.bucket_bounds["equity"][1] == pytest.approx(1.0)  # above the 3-year horizon's cap
+    assert any("client's choice" in r for r in spec.reasons)
+    low = profile_to_spec(_young_aggressive(equity_limit=0.4))
+    assert low.bucket_bounds["equity"][1] == pytest.approx(0.4)  # below the 40-year horizon's cap
+
+
+def test_all_equity_limit_lets_a_bold_client_hold_only_stocks():
+    w = build_portfolio(R, UNIVERSE, profile_to_spec(_young_aggressive(equity_limit=1.0))).weights
+    assert w[UNIVERSE.loc[w.index, "bucket"] == "equity"].sum() > 0.99
+    capped = build_portfolio(R, UNIVERSE, profile_to_spec(_young_aggressive(equity_limit=0.5))).weights
+    assert capped[UNIVERSE.loc[capped.index, "bucket"] == "equity"].sum() <= 0.5 + 1e-6
+
+
+# ---- crypto ----
+CRYPTO_UNIVERSE = pd.concat([UNIVERSE, pd.DataFrame({"bucket": ["crypto"], "esg_label": [0], "esg_score": [None]},
+                                                    index=pd.Index(["IBIT"], name="ticker"))])
+
+
+def _with_bitcoin():
+    rng = np.random.default_rng(7)
+    out = R.copy()
+    out["IBIT"] = 2.5 * R["SPY"] + rng.normal(0.002, 0.03, len(R))  # volatile, strong recent run
+    return out
+
+
+def test_crypto_is_capped_and_can_be_excluded():
+    from models.intake import CATEGORIES
+    from models.spec import CRYPTO_CAP
+    assert "crypto" in CATEGORIES
+    p = _young_aggressive(equity_limit=0.5)
+    w = build_portfolio(_with_bitcoin(), CRYPTO_UNIVERSE, profile_to_spec(p),
+                        settings=PortfolioSettings(expected_returns="historical")).weights
+    assert w.get("IBIT", 0) <= CRYPTO_CAP + 1e-6
+    p_no = _young_aggressive(equity_limit=0.5, excluded_tickers=frozenset({"IBIT"}))
+    w_no = build_portfolio(_with_bitcoin(), CRYPTO_UNIVERSE, profile_to_spec(p_no)).weights
+    assert "IBIT" not in w_no.index

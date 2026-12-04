@@ -15,6 +15,7 @@ the first item from missing(). json_schema() describes the variables for a chatb
 """
 from dataclasses import dataclass, field
 
+from models import risk
 from models.clients import IndividualProfile, InstitutionalProfile
 from models.goals import Goal
 from models.universe import CATEGORY_RULES
@@ -30,55 +31,10 @@ ESG_MIN_SCORE = {"none": None, "prefer": 75.0, "require": 80.0}
 INSTITUTION_TOLERANCE = {"low": 3.0, "medium": 5.5, "high": 8.0}  # committee risk level -> 1-10
 
 
-# ---- Risk questionnaire: each option scores 1 (cautious) to 4 (aggressive). ----
-@dataclass(frozen=True)
-class Question:
-    text: str
-    options: dict[str, tuple[str, int]]  # option key -> (label shown to client, score)
-    weight: float = 1.0
-
-
-RISK_QUESTIONS = {
-    "loss_reaction": Question(
-        "If your investments fell 20% in one year (for example $100,000 to $80,000), what would you do?",
-        {"sell_all": ("Sell everything", 1), "sell_some": ("Sell some", 2),
-         "hold": ("Hold and wait", 3), "buy_more": ("Invest more", 4)},
-    ),
-    "max_loss": Question(
-        "What is the largest one-year loss you could accept without changing your plans?",
-        {"5pct": ("5%", 1), "10pct": ("10%", 2), "20pct": ("20%", 3), "30pct_plus": ("30% or more", 4)},
-    ),
-    "tradeoff": Question(
-        "Which would you choose?",
-        {"sure": ("A sure gain of $5,000", 1), "small_risk": ("50/50: gain $2,000 or $10,000", 2),
-         "medium_risk": ("50/50: gain $0 or $14,000", 3), "large_risk": ("50/50: lose $5,000 or gain $25,000", 4)},
-    ),
-    "priority": Question(
-        "What matters most to you?",
-        {"protect": ("Protecting what I have", 1), "mostly_safe": ("Mostly safety, some growth", 2),
-         "balanced": ("A balance of growth and safety", 3), "growth": ("Growing my money as much as possible", 4)},
-    ),
-    "experience": Question(
-        "How much investing experience do you have?",
-        {"none": ("None", 1), "some": ("Some (savings, a few funds)", 2),
-         "moderate": ("Moderate (several years)", 3), "extensive": ("Extensive", 4)},
-        weight=0.5,  # weak signal of risk tolerance
-    ),
-}
-
-
-def risk_score(answers: dict[str, str]) -> float:
-    """Takes {question key: option key} for every risk question; returns a tolerance from
-    1 to 10: the weighted average score (1-4) stretched linearly onto 1-10."""
-    total = sum(q.weight * q.options[answers[k]][1] for k, q in RISK_QUESTIONS.items())
-    avg = total / sum(q.weight for q in RISK_QUESTIONS.values())
-    return 1 + 9 * (avg - 1) / 3
-
-
 # ---- The variables ----
 @dataclass(frozen=True)
 class Field:
-    """One client variable. kind: int, number, choice, goals, answers, categories, ranges."""
+    """One client variable. kind: int, number, choice, goals, categories, ranges."""
 
     name: str
     kind: str
@@ -100,8 +56,16 @@ FIELDS = [
     Field("goals", "goals", "What is this money for? For each goal: roughly how much, at what age, "
           "whether it is one payment or a regular income (and until what age), and whether it is a "
           "must-have or a nice-to-have.", ("individual",)),
-    Field("risk_answers", "answers", "Risk questionnaire (ask each question in RISK_QUESTIONS).",
-          ("individual",)),
+    # risk: continuous answers, each a direct measure of risk aversion (models/risk.py). Only the
+    # ones risk.needed() asks for are required: two that agree, or a third if they disagree.
+    Field("max_loss", "number", "In a really bad year (the kind that happens about 1 in 20), what is the "
+          "largest fall in your savings you could live with without changing your plans? (a fraction, "
+          "e.g. 0.18 for 18%)", ("individual",), required=False, minimum=0.02, maximum=0.8),
+    Field("certainty_equivalent", "number", "Imagine a 50/50 bet: your savings rise 30% or fall 15%. What "
+          "guaranteed gain would you take instead of the bet? (a fraction, e.g. 0.04 for 4%; negative if "
+          "you would pay to avoid it)", ("individual",), required=False, minimum=-0.15, maximum=0.30),
+    Field("max_loss_dollars", "number", "In your own dollars: what is the biggest drop in a bad year you "
+          "could sit through?", ("individual",), required=False, minimum=0),
     Field("annual_savings", "number", "How much will you add per year?", ("individual",),
           required=False, default=0.0, minimum=0),
     Field("savings_until_age", "int", "Until what age will you keep adding savings?", ("individual",),
@@ -193,17 +157,6 @@ def _check(f: Field, v, intake):
         return v
     if f.kind == "goals":
         return _check_goals(v, intake.get("age") if f.name == "goals" else 0)
-    if f.kind == "answers":
-        if not isinstance(v, dict):
-            raise ValueError("must map question keys to option keys")
-        merged = dict(intake.get(f.name) or {})
-        for q, opt in v.items():
-            if q not in RISK_QUESTIONS:
-                raise ValueError(f"unknown question {q!r}; questions are {list(RISK_QUESTIONS)}")
-            if opt not in RISK_QUESTIONS[q].options:
-                raise ValueError(f"{q}: answer must be one of {list(RISK_QUESTIONS[q].options)}")
-            merged[q] = opt
-        return merged  # answers accumulate, one question at a time is fine
     if f.kind == "categories":
         if not isinstance(v, list) or any(c not in f.choices for c in v):
             raise ValueError(f"must be a list drawn from {list(f.choices)}")
@@ -252,6 +205,8 @@ def _is_required(f: Field, intake: dict) -> bool:
         return intake.get(other) == value
     if f.name == "savings_until_age":
         return bool(intake.get("annual_savings"))
+    if f.name in risk.MEASURES:
+        return f.name in risk.needed(intake)
     return False
 
 
@@ -259,8 +214,6 @@ def _is_answered(f: Field, intake: dict) -> bool:
     v = intake.get(f.name)
     if v is None:
         return False
-    if f.kind == "answers":
-        return set(v) >= set(RISK_QUESTIONS)
     if f.kind == "goals" and _is_required(f, intake):
         return len(v) > 0
     return True
@@ -269,16 +222,12 @@ def _is_answered(f: Field, intake: dict) -> bool:
 def missing(intake: dict, include_optional: bool = True) -> list[Field]:
     """Takes an intake; returns the unanswered fields in the order to ask them: required ones
     first, then optional ones (which fall back to their default if the client skips them).
-    For the risk questionnaire, use unanswered_risk_questions() to see which questions remain."""
-    todo = [f for f in fields_for(intake["client_type"]) if not _is_answered(f, intake)]
+    Risk measures appear only while risk.needed() still wants them."""
+    todo = [f for f in fields_for(intake["client_type"]) if not _is_answered(f, intake)
+            and (f.name not in risk.MEASURES or f.name in risk.needed(intake))]
     required = [f for f in todo if _is_required(f, intake)]
     optional = [f for f in todo if not _is_required(f, intake)]
     return required + (optional if include_optional else [])
-
-
-def unanswered_risk_questions(intake: dict) -> list[str]:
-    """Takes an intake; returns the keys of risk questions not answered yet."""
-    return [q for q in RISK_QUESTIONS if q not in (intake.get("risk_answers") or {})]
 
 
 def is_complete(intake: dict) -> bool:
@@ -319,7 +268,7 @@ def to_profile(intake: dict, universe, name: str = "Client"):
             goals.append(Goal("Emergency reserve", emergency, start=age + 1))
         return IndividualProfile(
             name, age=age, wealth=intake["investable_assets"],
-            risk_tolerance=risk_score(intake["risk_answers"]), goals=goals,
+            risk_tolerance=risk.tolerance(intake), goals=goals,
             annual_savings=_value(intake, "annual_savings"),
             savings_until_age=intake.get("savings_until_age") or age,
             min_esg_score=esg, excluded_tickers=excluded,
@@ -344,7 +293,8 @@ def json_schema(client_type: str) -> dict:
         "type": "object", "additionalProperties": False,
         "properties": {
             "name": {"type": "string"},
-            "amount": {"type": "number", "description": "Dollars per payment (today's dollars)"},
+            "amount": {"type": "number", "description": "Dollars PER PAYMENT in today's dollars. With per_year 12 "
+                       "this is the MONTHLY amount (e.g. 4500 for $4,500 a month), never the yearly total."},
             "start_age": {"type": "number", "description": "Age at first payment (institutions: years from now)"},
             "end_age": {"type": ["number", "null"], "description": "Age payments stop; null for a one-off goal"},
             "per_year": {"type": "integer", "enum": [1, 12], "description": "1 = once/yearly, 12 = monthly"},
@@ -364,10 +314,6 @@ def json_schema(client_type: str) -> dict:
             s = {"type": "string", "enum": list(f.choices)}
         elif f.kind == "goals":
             s = {"type": "array", "items": goal}
-        elif f.kind == "answers":
-            s = {"type": "object", "additionalProperties": False, "properties": {
-                q: {"type": "string", "enum": list(Q.options), "description": Q.text}
-                for q, Q in RISK_QUESTIONS.items()}}
         elif f.kind == "categories":
             s = {"type": "array", "items": {"type": "string", "enum": list(f.choices)}}
         else:  # ranges
@@ -386,10 +332,6 @@ def summary(intake: dict) -> list[str]:
         v = intake.get(f.name)
         if v is None:
             shown = f"(default: {f.default})" if f.default is not None and not _is_required(f, intake) else "(missing)"
-        elif f.kind == "answers":
-            shown = ", ".join(f"{q}: {RISK_QUESTIONS[q].options[o][0]}" for q, o in v.items())
-            if set(v) >= set(RISK_QUESTIONS):
-                shown += f"  -> risk tolerance {risk_score(v):.1f}/10"
         elif f.kind == "goals":
             shown = "; ".join(
                 f"{g['name']}: ${g['amount']:,.0f}{'/month' if g['per_year'] == 12 else ''} at {g['start_age']}"
@@ -398,4 +340,7 @@ def summary(intake: dict) -> list[str]:
         else:
             shown = v
         lines.append(f"{f.name}: {shown}")
+    if intake["client_type"] == "individual" and risk.measures(intake):
+        lines.append(f"risk tolerance (estimated): {risk.tolerance(intake):.1f}/10"
+                     + ("" if risk.settled(intake) else " (more answers needed)"))
     return lines

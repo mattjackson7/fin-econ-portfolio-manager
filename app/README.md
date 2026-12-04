@@ -10,8 +10,8 @@ figure, chart and table shows an empty state saying what will appear there.
 | Folder | What it holds |
 | --- | --- |
 | `Home.py` | Entry point: page settings, theme, navigation. No page content. |
-| `views/` | One file per page: `home`, `portfolio`, `optimize`, `research`, `trade`, `goals`, `settings`. |
-| `services/` | Data handling. `contracts.py` defines every figure the pages draw; `source.py` is where pages get them; `profile.py` keeps the client's answers. |
+| `views/` | One file per page: `home`, `assistant`, `portfolio`, `optimize`, `research`, `trade`, `goals`, `settings`. |
+| `services/` | Data handling. `contracts.py` defines every figure the pages draw; `source.py` is where pages get them; `model_source.py` computes them from `models/`; `profile.py` keeps the client's answers; `assistant.py` runs the chat. |
 | `ui/` | Presentation. `tokens.py` (colours, fonts), `styles.css`, `components.py` (every visual pattern), `charts.py` (Plotly figures), `format.py` (how numbers are written), `shell.py` (pages and sidebar). |
 | `static/` | Self-hosted fonts (Newsreader, Jost; OFL licence alongside) and the sidebar artwork. |
 
@@ -19,12 +19,14 @@ Calculations stay in `models/`. Pages only call `services/` and `ui/`.
 
 ## Connecting the models
 
-1. Write a class in `services/` with the methods listed in `PortfolioSource` (`services/source.py`).
-   Each returns a contract from `services/contracts.py`, or `None` when it has nothing.
-2. Return it from `get_source()`. No page needs to change.
+The models are connected: `services/model_source.py` implements every `PortfolioSource` method
+by calling `models/` and reading the saved tables in `report/results/`, and `get_source()` returns
+it whenever the data files exist (otherwise `NotConnected`, so every page shows its empty state).
 
-Read saved backtest results from `report/results/` rather than running backtests on a page.
-Wrap slow loading in `st.cache_data`.
+- Client figures need a complete intake; until then pages show their empty states.
+- The account is a demo (`models/account.py`): the client's money run by the manager since the
+  start of 2024, a real backtest scaled so today's value is the amount they entered.
+- Each client's figures are computed once per set of answers (about 8 seconds, then cached).
 
 ## Realized and expected
 
@@ -46,4 +48,4 @@ returns the intake for `to_profile` → `profile_to_spec` → `build_portfolio`.
 
 ## Checks
 
-`python3 -m pytest tests/test_app.py` renders every page and checks that Settings writes to the intake.
+`python3 -m pytest tests/test_app.py` renders every page and checks that Settings writes to the intake. `tests/test_app_connected.py` renders every page with a complete client, and `tests/test_assistant.py` tests the chat's tools with a stand-in for OpenAI.

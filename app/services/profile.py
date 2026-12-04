@@ -9,11 +9,11 @@ from __future__ import annotations
 import streamlit as st
 
 from models import intake as model
+from models import risk as risk_model
 
 _KEY = "client_intake"
 _ERRORS = "client_intake_errors"
 
-RISK_QUESTIONS = model.RISK_QUESTIONS
 ESG_CHOICES = tuple(model.ESG_MIN_SCORE)
 ESG_LABELS = {"none": "No preference", "prefer": "Prefer high ratings", "require": "Require high ratings"}
 CATEGORIES = model.CATEGORIES
@@ -56,11 +56,14 @@ def field(name: str) -> model.Field:
 
 
 def risk_tolerance() -> float | None:
-    """Returns the 1-10 risk tolerance once every risk question is answered, else None."""
-    answers = get("risk_answers", {})
-    if set(answers) >= set(RISK_QUESTIONS):
-        return model.risk_score(answers)
-    return None
+    """Returns the 1-10 risk tolerance once the risk answers pin it down (models/risk.py), else None."""
+    return risk_model.tolerance(intake()) if risk_model.settled(intake()) else None
+
+
+def risk_status() -> dict:
+    """Returns where the risk estimate stands: each answer's implied risk aversion, the estimate,
+    whether it is settled, and which answers are still needed (models/risk.describe)."""
+    return risk_model.describe(intake())
 
 
 def goals() -> list[dict]:

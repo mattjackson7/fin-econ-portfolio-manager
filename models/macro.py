@@ -169,3 +169,19 @@ def scenario_impact(betas: pd.DataFrame, weights: pd.Series, shock: pd.Series) -
     if missing:
         lines.append(f"No estimate (too little history) for {', '.join(missing)}; counted as no effect.")
     return {"portfolio": total, "funds": fund_returns, "by_factor": by_factor, "explanation": lines}
+
+
+# From the Fed project's hand-off (section 2.4): 2026 Q3 actual fed funds rate and its rule's rate.
+ACTUAL_RATE, FED_PROJECT_RULE_RATE = 3.67, 5.61
+
+
+def standard_scenarios() -> dict:
+    """Returns the Fed scenarios shown in the report and the dashboard: {name: shock}."""
+    return {
+        f"Fed adopts the Fed project's rule today ({ACTUAL_RATE}% -> {FED_PROJECT_RULE_RATE}%)":
+            fed_scenario(policy_rate=FED_PROJECT_RULE_RATE - ACTUAL_RATE),
+        "Surprise 1-point rate hike": fed_scenario(policy_rate=1.0),
+        "Surprise 1-point rate cut": fed_scenario(policy_rate=-1.0),
+        "QE: Fed buys bonds worth 10% of GDP (rates at zero)": fed_scenario(qe_pct_gdp=10.0),
+        "Inflation 2 points higher than expected": fed_scenario(inflation=2.0),
+    }

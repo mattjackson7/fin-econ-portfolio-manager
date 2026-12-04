@@ -13,6 +13,7 @@ class Destination:
 
 DESTINATIONS = (
     Destination("home", "Home", "views/home.py"),
+    Destination("assistant", "Assistant", "views/assistant.py"),
     Destination("portfolio", "Portfolio", "views/portfolio.py"),
     Destination("optimize", "Optimize", "views/optimize.py"),
     Destination("research", "Research", "views/research.py"),

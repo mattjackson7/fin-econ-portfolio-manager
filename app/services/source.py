@@ -77,5 +77,8 @@ class NotConnected:
 
 
 def get_source() -> PortfolioSource:
-    """Returns the data source every page reads from."""
-    return NotConnected()
+    """Returns the data source every page reads from: the models (services/model_source.py)
+    when the data files are present, otherwise NotConnected."""
+    from services import model_source  # imported here so the pages still load without models/ data
+
+    return model_source.ModelSource() if model_source.available() else NotConnected()

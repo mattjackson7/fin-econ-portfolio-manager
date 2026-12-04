@@ -3,6 +3,8 @@
 | File | What it does | Owner |
 | --- | --- | --- |
 | `intake.py` | Every variable collected from a client (survey/chat/form), the risk questionnaire and its scoring, validation, and conversion to a profile | [Name] |
+| `risk.py` | Risk aversion measured from continuous answers (bad-year loss, certainty equivalent), each by a formula; asks a third question only if two disagree | [Name] |
+| `whatif.py` | Any what-if: change anything about a copy of the plan (including savings pauses and crashes at any age) and compare, or solve for the input that makes a goal affordable | [Name] |
 | `clients.py` | Survey outputs: individual and institutional client profiles | [Name] |
 | `goals.py` | Client goals as cash flows; horizon, funded ratio, required return | [Name] |
 | `spec.py` | Policy rules turning a profile into a `PortfolioSpec` (all judgment calls in one place) | [Name] |
@@ -13,6 +15,9 @@
 | `benchmarks.py` | Equal weight, 60/40, Markowitz, minimum variance | [Name] |
 | `backtest.py` | Walk-forward backtest with transaction costs and no look-ahead; calendar reviews plus optional shock reviews (after a set fall) and drift rebalancing, with the reason for every trade | [Name] |
 | `macro.py` | Link to the Fed project: each fund's sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the impact of Fed scenarios on a client's portfolio | [Name] |
+| `account.py` | Demo account for the dashboard: the client's money run by the manager since 2024 (a real backtest, scaled to today's value), holdings' returns, and the trades due today | [Name] |
+| `frontier.py` | Efficient frontier within a client's limits, and any portfolio's expected return, volatility and Sharpe | [Name] |
+| `projection.py` | Simulated growth (median and likely range) and the chance of meeting each goal, in today's dollars | [Name] |
 | `evaluate.py` | Runs many backtests (in parallel), summary tables, crisis stress tests, and what rebalancing added vs. holding still | [Name] |
 | `metrics.py` | Return, volatility, Sharpe, max drawdown, CVaR | [Name] |
 

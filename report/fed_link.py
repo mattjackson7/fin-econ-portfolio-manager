@@ -18,7 +18,7 @@ from models.clients import EXAMPLE_INDIVIDUALS, EXAMPLE_INSTITUTIONS  # noqa: E4
 from models.estimation import daily_returns  # noqa: E402
 from models.evaluate import to_markdown  # noqa: E402
 from models.macro import (  # noqa: E402
-    FACTORS, estimate_sensitivities, fed_scenario, load_macro, market_betas, scenario_betas, scenario_impact,
+    FACTORS, estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios,
 )
 from models.portfolio import build_portfolio  # noqa: E402
 from models.spec import profile_to_spec  # noqa: E402
@@ -26,17 +26,7 @@ from models.universe import PRICES_FILE, load_universe  # noqa: E402
 
 OUT = ROOT / "report" / "results"
 
-# From the Fed project's hand-off (section 2.4): 2026 Q3 actual fed funds rate and its rule.
-ACTUAL_RATE, FED_PROJECT_RULE_RATE = 3.67, 5.61
-
-SCENARIOS = {
-    f"Fed adopts the Fed project's rule today ({ACTUAL_RATE}% -> {FED_PROJECT_RULE_RATE}%)":
-        fed_scenario(policy_rate=FED_PROJECT_RULE_RATE - ACTUAL_RATE),
-    "Surprise 1-point rate hike": fed_scenario(policy_rate=1.0),
-    "Surprise 1-point rate cut": fed_scenario(policy_rate=-1.0),
-    "QE: Fed buys bonds worth 10% of GDP (rates at zero)": fed_scenario(qe_pct_gdp=10.0),
-    "Inflation 2 points higher than expected": fed_scenario(inflation=2.0),
-}
+SCENARIOS = standard_scenarios()
 
 
 def main() -> None:

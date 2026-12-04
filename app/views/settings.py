@@ -10,7 +10,8 @@ from ui import components as ui
 from ui import format as fmt
 
 NEEDED = {"age": "your age", "investable_assets": "investable assets", "goals": "at least one goal",
-          "risk_answers": "the risk questions"}
+          "max_loss": "the largest loss you could accept", "certainty_equivalent": "the 50/50 bet question",
+          "max_loss_dollars": "one more risk answer (your answers disagree)"}
 
 
 def save(name: str, key: str) -> None:
@@ -18,11 +19,21 @@ def save(name: str, key: str) -> None:
     profile.update({name: st.session_state[key]})
 
 
-def save_answer(question: str) -> None:
-    """Widget callback: stores one risk answer (answers accumulate in the intake)."""
-    choice = st.session_state[f"risk-{question}"]
-    if choice is not None:
-        profile.update({"risk_answers": {question: choice}})
+def save_percent(name: str, key: str) -> None:
+    """Widget callback: stores a percentage widget's value as a fraction (18 -> 0.18)."""
+    value = st.session_state[key]
+    profile.update({name: None if value is None else value / 100})
+
+
+def percent(name: str, label: str, help: str) -> None:
+    """A percentage field bound to an intake variable stored as a fraction."""
+    f = profile.field(name)
+    stored = profile.get(name)
+    st.number_input(label, min_value=f.minimum * 100, max_value=f.maximum * 100, step=1.0, format="%.0f",
+                    value=None if stored is None else stored * 100, placeholder="Percent", help=help,
+                    key=f"set-{name}", on_change=save_percent, args=(name, f"set-{name}"))
+    if profile.error(name):
+        st.error(profile.error(name))
 
 
 def number(name: str, label: str, step: int = 1, placeholder: str | None = None) -> None:
@@ -65,17 +76,28 @@ with section("About you", "Who the portfolio is for and what you can invest."):
 
 ui.divider()
 
-with section("Risk tolerance", "Five questions, scored by the model from 1 (cautious) to 10 (aggressive)."):
-    answers = profile.get("risk_answers", {})
-    for key, q in profile.RISK_QUESTIONS.items():
-        st.pills(q.text, list(q.options), format_func=lambda o, q=q: q.options[o][0],
-                 default=answers.get(key), key=f"risk-{key}", wrap=True, required=True, on_change=save_answer, args=(key,))
-        ui.gap(6)
+with section("Risk tolerance", "Two answers, each a direct measure of your risk aversion. "
+                               "A third is asked only if they disagree."):
+    a, b = st.columns(2)
+    with a:
+        percent("max_loss", "Largest loss in a bad year (%)",
+                "In a really bad year (about 1 in 20), the largest fall in your savings you could live with.")
+    with b:
+        percent("certainty_equivalent", "Sure gain instead of the bet (%)",
+                "A 50/50 bet: your savings rise 30% or fall 15%. The guaranteed gain you would take instead "
+                "(negative if you would pay to avoid the bet).")
+    status = profile.risk_status()
+    if status["answers_disagree"] or profile.get("max_loss_dollars") is not None:
+        number("max_loss_dollars", "Largest loss in a bad year, in dollars", step=1000, placeholder="Dollars")
     tolerance = profile.risk_tolerance()
     with ui.card("tolerance"):
-        ui.label("Your risk tolerance",
-                 f"{tolerance:.1f} of 10" if tolerance is not None
-                 else f"{len(profile.get('risk_answers', {}))} of {len(profile.RISK_QUESTIONS)} answered")
+        if tolerance is not None:
+            note = f"{tolerance:.1f} of 10"
+        elif status["answers_disagree"]:
+            note = "Your answers disagree: one more answer needed"
+        else:
+            note = f"{len(status['implied_risk_aversion'])} of 2 answered"
+        ui.label("Your risk tolerance", note)
         ui.meter(tolerance)
 
 ui.divider()

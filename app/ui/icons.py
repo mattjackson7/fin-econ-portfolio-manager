@@ -19,6 +19,8 @@ PATHS = {
              '<circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
     "settings": '<path d="M4 7h9.5M18.5 7H20M4 17h3.5M12.5 17H20"/>'
                 '<circle cx="16" cy="7" r="2.3"/><circle cx="10" cy="17" r="2.3"/>',
+    "assistant": '<path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5v-3.5h0a2 2 0 0 1-1-1.7z"/>'
+                 '<path d="M8.5 9.5h7M8.5 12.5h4.5"/>',
     "arrow": '<path d="M4.5 12h14.5M14 6.5l5.5 5.5-5.5 5.5"/>',
 }
 

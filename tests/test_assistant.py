@@ -1,0 +1,122 @@
+"""Tests for the assistant's tools and conversation loop, with a stand-in for the OpenAI client."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "app"))
+
+from openai.types.chat import ChatCompletion  # noqa: E402
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+from models import intake as model  # noqa: E402
+from services import assistant, profile  # noqa: E402
+
+
+@pytest.fixture
+def session(monkeypatch):
+    """A client intake held in a plain dict instead of Streamlit's session."""
+    from models import risk
+    state = {"intake": model.new_intake("individual")}
+    monkeypatch.setattr(profile, "intake", lambda: state["intake"])
+    monkeypatch.setattr(profile, "update", lambda values: model.set_values(state["intake"], values))
+    monkeypatch.setattr(profile, "risk_status", lambda: risk.describe(state["intake"]))
+    return state
+
+
+def reply(text=None, calls=()):
+    """Builds a Chat Completions response: either text or tool calls [(name, arguments)]."""
+    tool_calls = [{"id": f"call{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
+                  for i, (n, a) in enumerate(calls)] or None
+    return ChatCompletion.model_validate({
+        "id": "x", "object": "chat.completion", "created": 0, "model": "m",
+        "choices": [{"index": 0, "finish_reason": "tool_calls" if tool_calls else "stop",
+                     "message": {"role": "assistant", "content": text, "tool_calls": tool_calls}}]})
+
+
+class FakeClient:
+    """Returns the given responses in order and records what was sent."""
+
+    def __init__(self, *responses):
+        self.responses, self.sent = list(responses), []
+        self.chat = self
+        self.completions = self
+
+    def create(self, **kwargs):
+        self.sent.append(kwargs)
+        return self.responses.pop(0)
+
+
+def test_answers_are_recorded_through_the_intake(session):
+    client = FakeClient(
+        reply(calls=[("set_client_info", {"updates": {"age": 32, "investable_assets": 120000}})]),
+        reply("Thanks! What are you saving for?"))
+    messages = [{"role": "user", "content": "I'm 32 with 120k saved"}]
+    text = assistant.run_turn(client, "m", messages, source=None)
+    assert text == "Thanks! What are you saving for?"
+    assert session["intake"]["age"] == 32 and session["intake"]["investable_assets"] == 120000
+    result = json.loads(messages[2]["content"])  # user, assistant tool call, tool result, assistant
+    assert result["errors"] == [] and result["still_needed"][0]["variable"] == "goals"
+    assert client.sent[0]["messages"][0]["role"] == "system" and len(client.sent[0]["tools"]) == 5
+
+
+def test_invalid_answers_come_back_as_errors(session):
+    result = assistant.call_tool("set_client_info", {"updates": {"age": 5, "investable_assets": 1000}}, None)
+    assert result["stored"] == ["investable_assets"] and any(e.startswith("age:") for e in result["errors"])
+
+
+def test_status_reports_the_risk_estimate(session, monkeypatch):
+    monkeypatch.setattr(profile, "risk_status", lambda: __import__("models.risk").risk.describe(session["intake"]))
+    status = assistant.call_tool("get_intake_status", {}, None)
+    assert status["risk_status"]["still_needed"] == ["max_loss", "certainty_equivalent"]
+    assistant.call_tool("set_client_info", {"updates": {"max_loss": 0.2, "certainty_equivalent": 0.03}}, None)
+    status = assistant.call_tool("get_intake_status", {}, None)
+    assert status["risk_status"]["settled"] and status["risk_status"]["tolerance_1_to_10"] is not None
+    assert not status["complete"]  # still needs age, savings and goals
+
+
+def test_what_if_needs_a_complete_profile(session):
+    assert assistant.call_tool("what_if", {"question": "earliest_age", "amount": 250000}, None)["error"]
+
+
+def test_portfolio_waits_for_complete_information(session):
+    assert assistant.call_tool("get_portfolio", {}, None)["error"] == "Information incomplete"
+
+
+def test_a_failing_tool_is_reported_not_raised(session):
+    client = FakeClient(reply(calls=[("get_portfolio", {})]), reply("Done"))
+    session["intake"] = None  # makes the tool fail
+    messages = [{"role": "user", "content": "hi"}]
+    assert assistant.run_turn(client, "m", messages, source=None) == "Done"
+    assert "error" in json.loads(messages[2]["content"])
+
+
+def test_turn_stops_if_the_model_never_answers(session):
+    client = FakeClient(*[reply(calls=[("get_intake_status", {})]) for _ in range(assistant.MAX_TOOL_ROUNDS)])
+    assert "rephrase" in assistant.run_turn(client, "m", [{"role": "user", "content": "hi"}], source=None)
+
+
+def test_key_and_model_settings(monkeypatch, tmp_path):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    none = tmp_path / "missing.env"
+    assert assistant.api_key({}, none) is None and assistant.model_name({}, none) == assistant.DEFAULT_MODEL
+    env = tmp_path / ".env"
+    env.write_text('# comment\nexport OPENAI_API_KEY="from-file"\nOTHER=x\n')
+    assert assistant.api_key({}, env) == "from-file"
+    assert assistant.api_key({"OPENAI_API_KEY": "k"}) == "k"
+    monkeypatch.setenv("OPENAI_MODEL", "other")
+    assert assistant.model_name({}, none) == "other"
+
+
+def test_page_without_a_key_explains_how_to_add_one(monkeypatch, tmp_path):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(assistant, "ENV_FILE", tmp_path / "missing.env")
+    at = AppTest.from_file(str(ROOT / "app" / "Home.py"), default_timeout=30)
+    at.run()
+    at.switch_page("views/assistant.py").run()
+    assert not at.exception
+    shown = " ".join([m.value for m in at.markdown] + [str(getattr(e, "value", "")) for e in at.main])
+    assert "OPENAI_API_KEY" in shown

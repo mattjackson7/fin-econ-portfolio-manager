@@ -29,16 +29,28 @@ def test_tolerance_scale_round_trips():
         assert risk.to_tolerance(tolerance_to_risk_aversion(tol)) == pytest.approx(tol)
 
 
-def test_two_agreeing_answers_settle_it_and_disagreement_asks_once_more():
+def test_new_kinds_follow_their_formulas():
+    sharpe = risk.MARKET_SHARPE
+    assert risk.from_target_return(0.08) == pytest.approx(sharpe ** 2 / (0.08 - risk.CASH_RATE))
+    assert risk.from_target_return(0.02) == risk.LAMBDA_RANGE[1]  # no more than cash: almost no risk
+    assert risk.from_stock_share(0.7) == pytest.approx(sharpe / (0.7 * risk.STOCK_VOLATILITY))
+    assert risk.from_target_volatility(0.12) == pytest.approx(sharpe / 0.12)
+    assert risk.to_tolerance(risk.from_self_rating(7)) == pytest.approx(7)
+    # hoping for more return, or more stocks, means more risk tolerance
+    assert risk.from_target_return(0.10) < risk.from_target_return(0.06)
+    assert risk.from_stock_share(0.9) < risk.from_stock_share(0.4)
+
+
+def test_any_two_agreeing_kinds_settle_it_and_disagreement_needs_one_more():
     intake = new_intake("individual")
     set_values(intake, {"investable_assets": 100_000})
-    assert risk.needed(intake) == ["max_loss", "certainty_equivalent"]
-    set_values(intake, {"max_loss": 0.20, "certainty_equivalent": 0.03})  # lambdas ~2.2 and ~1.8
+    assert risk.still_needed(intake) == 2 and len(risk.needed(intake)) == 2
+    set_values(intake, {"target_return": 0.075, "stock_share": 0.75})  # tolerances ~6.4 and ~6.5
     assert risk.settled(intake) and risk.needed(intake) == []
-    set_values(intake, {"certainty_equivalent": -0.10})  # now implies lambda ~6.9: disagrees
-    assert not risk.settled(intake) and risk.needed(intake) == ["max_loss_dollars"]
-    assert "max_loss_dollars" in [f.name for f in missing(intake, include_optional=False)]
-    set_values(intake, {"max_loss_dollars": 15_000})
+    set_values(intake, {"stock_share": 0.2})  # now much more cautious than the return hoped for
+    assert not risk.settled(intake) and risk.still_needed(intake) == 1
+    assert risk.describe(intake)["answers_disagree"]
+    set_values(intake, {"self_rating": 5})
     assert risk.settled(intake)
     lams = risk.measures(intake).values()
     assert min(lams) < risk.risk_aversion(intake) < max(lams)  # the geometric mean sits between
@@ -49,7 +61,7 @@ def test_volunteered_answer_counts_and_unneeded_questions_are_not_asked():
     set_values(intake, {"age": 40, "investable_assets": 200_000, "max_loss": 0.15, "certainty_equivalent": 0.02,
                         "goals": [{"name": "Retire", "amount": 4000, "start_age": 65, "end_age": 90, "per_year": 12}]})
     names = [f.name for f in missing(intake)]
-    assert "max_loss_dollars" not in names and is_complete(intake)
+    assert not set(names) & set(risk.MEASURES) and is_complete(intake)
 
 
 def test_profile_uses_measured_tolerance():

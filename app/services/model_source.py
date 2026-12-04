@@ -21,12 +21,12 @@ import pandas as pd
 import streamlit as st
 
 from models import account as acc
-from models.estimation import daily_returns
+from models.estimation import daily_returns, reference_weights
 from models.frontier import efficient_frontier, estimates, risk_return
 from models.intake import is_complete, to_profile
 from models.macro import estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios
 from models.metrics import performance_summary
-from models.portfolio import build_portfolio, make_client_strategy
+from models.portfolio import REFERENCE_MIX, build_portfolio, make_client_strategy
 from models.projection import goal_probabilities, growth_projection, real_return, simulate
 from models.spec import profile_to_spec
 from models.universe import PRICES_FILE, load_universe
@@ -135,6 +135,66 @@ class ModelSource:
         """For what-if questions: (universe, recent daily returns, cash rate)."""
         m = _market()
         return m["universe"], m["returns"].iloc[-WINDOW:], m["risk_free"]
+
+    def fund_info(self, tickers=None, category=None) -> list[dict]:
+        """For the assistant: facts about funds in the universe (by ticker or category), and the
+        client's current weight in each if their profile is complete."""
+        u = _market()["universe"]
+        usable = u[u["duplicate_of"].fillna("") == ""]
+        ref = reference_weights(usable, REFERENCE_MIX)  # the portfolio the model's expected returns start from
+        rows = u
+        if tickers:
+            rows = u.loc[[t for t in (x.upper() for x in tickers) if t in u.index]]
+        elif category:
+            rows = u[(u["category"] == category) | (u["bucket"] == category)]
+        f = self._figures()
+        held = f.account.weights if f is not None else None
+        out = []
+        for t, r in rows.head(25).iterrows():
+            info = {"ticker": t, "name": r["name"], "asset_class": r["bucket"], "category": r["category"],
+                    "expense_ratio_pct": None if pd.isna(r.get("expense_ratio")) else float(r["expense_ratio"]),
+                    "esg_score": None if pd.isna(r.get("esg_score")) else round(float(r["esg_score"]), 1),
+                    "fund_size_millions": None if pd.isna(r.get("total_net_assets")) else round(float(r["total_net_assets"])),
+                    "used_by_optimizer": not (r.get("duplicate_of") or ""),
+                    "reference_portfolio_share": round(float(ref.get(t, 0.0)), 4),
+                    "duplicate_of": r.get("duplicate_of") or None}
+            if held is not None:
+                info["client_weight"] = round(float(held.get(t, 0.0)), 4)
+            out.append(info)
+        return out
+
+    def performance_report(self) -> dict | None:
+        """For the assistant: the demo account's value and returns, realized statistics, the 60/40
+        comparison, and backtest results for the example clients and benchmarks."""
+        value = self.value()
+        if value is None:
+            return None
+        report = {"account_value": round(value.value), "as_of": str(value.as_of),
+                  "returns_by_period": {p: round(r, 4) for p, r in value.returns.items()}}
+        for p in ("YTD", "1Y", "ALL"):
+            perf, stats = self.performance(p), self.realized_stats(p)
+            if perf is not None and perf.benchmark is not None:
+                report[f"vs_60_40_{p}"] = {"portfolio": round(float(perf.cumulative.iloc[-1]), 4),
+                                           "60/40": round(float(perf.benchmark.iloc[-1]), 4)}
+                bench_daily = (1 + perf.benchmark).pct_change().fillna(perf.benchmark.iloc[0])
+                if len(bench_daily) > 1:
+                    b = performance_summary(bench_daily)
+                    report[f"stats_60_40_{p}"] = {"annual_return": round(b["Annual return"], 4),
+                                                  "volatility": round(b["Annual volatility"], 4),
+                                                  "sharpe": round(b["Sharpe ratio"], 2),
+                                                  "max_drawdown": round(b["Max drawdown"], 4)}
+            if stats is not None:
+                report[f"stats_{p}"] = {"annual_return": round(stats.annual_return, 4),
+                                        "volatility": round(stats.volatility, 4), "sharpe": round(stats.sharpe, 2),
+                                        "max_drawdown": round(stats.max_drawdown, 4)}
+        bench, crises = self.benchmark_comparison(), self.stress_tests()
+        if bench is not None:
+            report["backtests_2007_on_example_clients_and_benchmarks"] = bench.round(4).astype(str).to_dict(orient="index")
+        if crises is not None:
+            report["crisis_returns_example_clients_and_benchmarks"] = crises.round(4).to_dict(orient="index")
+        report["note"] = ("The account is a demo: the client's money run by the manager since 2024, a real backtest "
+                          "scaled to today's value. Backtests are past results, not forecasts.")
+        return report
 
     # ---- Realized (the demo account) ----
     def value(self) -> PortfolioValue | None:

@@ -1,39 +1,56 @@
-"""Measuring a client's risk aversion from a few continuous answers.
+"""Measuring a client's risk aversion from whatever they say about risk.
 
 The optimizer needs one number, risk aversion (lambda in "expected return - lambda/2 x variance").
-Each answer below measures it directly with a textbook formula, so there is no points table:
+People describe their attitude to risk in many ways, so each common way is a kind of evidence with
+a one-line formula that converts it to lambda. In our model the portfolio chosen with risk aversion
+lambda has volatility = Sharpe / lambda and expected return above cash = Sharpe^2 / lambda (Sharpe =
+the reference portfolio's reward per unit of risk), which gives most of the formulas:
 
-  max_loss               the largest fall the client could live with in a bad year (1 in 20),
-                         as a fraction of savings. A 1-in-20 fall is about 1.645 volatilities, so
-                         the client accepts volatility L / 1.645. In our model the portfolio chosen
-                         by risk aversion lambda has volatility = market Sharpe ratio / lambda, so
-                             lambda = MARKET_SHARPE x 1.645 / L
-  certainty_equivalent   for a 50/50 bet where savings rise BET_UP or fall BET_DOWN, the guaranteed
-                         gain the client would take instead. By definition of risk aversion,
-                             certain gain = expected gain - lambda/2 x variance, so
-                             lambda = 2 x (expected gain - certain gain) / variance
-  max_loss_dollars       the same bad-year question in the client's own dollars (people often
-                         answer dollars differently from percentages); divided by their savings
-                         it is used exactly like max_loss.
+  max_loss             largest fall they could live with in a bad (1-in-20) year, as a fraction.
+                       A 1-in-20 fall is 1.645 volatilities:  lambda = Sharpe x 1.645 / loss
+  max_loss_dollars     the same in dollars; divided by their savings, used like max_loss
+  target_return        the yearly return they hope for (nominal).  Above cash it must equal
+                       Sharpe^2 / lambda:  lambda = Sharpe^2 / (target - cash rate)
+  target_volatility    the yearly ups and downs (standard deviation) they are comfortable with:
+                       lambda = Sharpe / volatility
+  stock_share          the share in stocks they'd like. Volatility is about share x stock
+                       volatility:  lambda = Sharpe / (share x STOCK_VOLATILITY)
+  certainty_equivalent the guaranteed gain they'd take instead of a 50/50 bet (savings +30% / -15%).
+                       By definition of risk aversion:  lambda = 2 x (expected gain - certain gain) / variance
+  self_rating          how they rate themselves from 1 (very cautious) to 10 (very aggressive),
+                       converted with the dashboard's 1-10 scale (spec.tolerance_to_risk_aversion)
 
-Fewest questions: two answers are enough when they agree (within a factor of AGREEMENT); if they
-disagree, one more measure is asked and all three are combined. The estimate is the geometric mean
-of the measures (the average on a log scale, since risk aversion is a ratio).
-
-The estimate is also shown on the dashboard's 1-10 scale, using the inverse of spec.py's mapping.
+Fewest questions: any two kinds that agree (within a factor of AGREEMENT) settle it; if they
+disagree, one more of any kind is needed and all are combined. The estimate is the geometric mean
+of the lambdas (the average on a log scale, since risk aversion is a ratio).
 """
 import math
 
-from models.spec import MARKET_RISK_AVERSION, MIDPOINT_TOLERANCE, TOLERANCE_POINTS_PER_HALVING
+from models.spec import (
+    MARKET_RISK_AVERSION, MIDPOINT_TOLERANCE, TOLERANCE_POINTS_PER_HALVING, tolerance_to_risk_aversion,
+)
 
 MARKET_SHARPE = 0.27  # reward per unit of risk of the reference portfolio in our equilibrium returns
 BAD_YEAR_Z = 1.645  # a 1-in-20 bad year is 1.645 standard deviations below normal
 BET_UP, BET_DOWN = 0.30, 0.15  # the 50/50 bet: savings rise 30% or fall 15%
+CASH_RATE = 0.035  # yearly return on cash, close to today's policy rate; returns above it need risk
+STOCK_VOLATILITY = 0.16  # long-run yearly volatility of a broad stock portfolio
 AGREEMENT = 1.5  # two measures agree if neither is more than 1.5 times the other
 LAMBDA_RANGE = (0.25, 20.0)  # estimates are kept inside this range
 
-# The order to ask in: the most intuitive question first, the tie-breaker last.
-MEASURES = ("max_loss", "certainty_equivalent", "max_loss_dollars")
+# Every kind of evidence, in the order the assistant suggests asking for one (most natural first).
+# Each entry: what it means (shown to the assistant) and how it is recorded.
+KINDS = {
+    "max_loss": "Largest fall in their savings they could live with in a really bad (1-in-20) year, as a fraction (0.2 = 20%).",
+    "target_return": "The yearly return they hope for, as a fraction (0.08 = 8% a year).",
+    "stock_share": "The share of their money they'd like in stocks, as a fraction (0.7 = 70%).",
+    "certainty_equivalent": "For a 50/50 bet where their savings rise 30% or fall 15%, the guaranteed gain they'd "
+                            "take instead, as a fraction (negative if they'd pay to avoid the bet).",
+    "self_rating": "How they rate their own risk tolerance from 1 (very cautious) to 10 (very aggressive).",
+    "target_volatility": "The yearly ups and downs (standard deviation) they're comfortable with, as a fraction.",
+    "max_loss_dollars": "Largest fall in a bad year they could live with, in dollars.",
+}
+MEASURES = tuple(KINDS)
 
 
 def _clip(lam: float) -> float:
@@ -42,7 +59,7 @@ def _clip(lam: float) -> float:
 
 def from_max_loss(loss: float) -> float:
     """Takes the largest bad-year (1-in-20) loss the client accepts, as a fraction; returns lambda."""
-    return _clip(MARKET_SHARPE * BAD_YEAR_Z / loss)
+    return _clip(MARKET_SHARPE * BAD_YEAR_Z / max(loss, 1e-6))
 
 
 def from_certainty_equivalent(certain: float, up: float = BET_UP, down: float = BET_DOWN) -> float:
@@ -53,13 +70,38 @@ def from_certainty_equivalent(certain: float, up: float = BET_UP, down: float = 
     return _clip(2 * (mean - certain) / variance)
 
 
+def from_target_return(target: float, cash: float = CASH_RATE) -> float:
+    """Takes the yearly return the client hopes for; returns the lambda whose portfolio expects it.
+    Hoping for no more than cash means taking almost no risk (the top of LAMBDA_RANGE)."""
+    excess = target - cash
+    return LAMBDA_RANGE[1] if excess <= 0 else _clip(MARKET_SHARPE ** 2 / excess)
+
+
+def from_target_volatility(volatility: float) -> float:
+    """Takes the yearly volatility the client is comfortable with; returns lambda."""
+    return _clip(MARKET_SHARPE / max(volatility, 1e-6))
+
+
+def from_stock_share(share: float) -> float:
+    """Takes the share in stocks the client would like; returns lambda."""
+    return from_target_volatility(share * STOCK_VOLATILITY)
+
+
+def from_self_rating(rating: float) -> float:
+    """Takes a 1-10 self-rating; returns lambda on the dashboard's own scale."""
+    return _clip(tolerance_to_risk_aversion(rating))
+
+
+CONVERT = {
+    "max_loss": from_max_loss, "target_return": from_target_return, "stock_share": from_stock_share,
+    "certainty_equivalent": from_certainty_equivalent, "self_rating": from_self_rating,
+    "target_volatility": from_target_volatility,
+}
+
+
 def measures(intake: dict) -> dict:
-    """Takes an intake; returns {measure: lambda} for every risk answer given so far."""
-    out = {}
-    if intake.get("max_loss") is not None:
-        out["max_loss"] = from_max_loss(intake["max_loss"])
-    if intake.get("certainty_equivalent") is not None:
-        out["certainty_equivalent"] = from_certainty_equivalent(intake["certainty_equivalent"])
+    """Takes an intake; returns {kind: lambda} for every kind of risk evidence given so far."""
+    out = {k: f(intake[k]) for k, f in CONVERT.items() if intake.get(k) is not None}
     dollars, wealth = intake.get("max_loss_dollars"), intake.get("investable_assets")
     if dollars is not None and wealth:
         out["max_loss_dollars"] = from_max_loss(min(max(dollars / wealth, 0.01), 1.0))
@@ -72,26 +114,30 @@ def agree(values) -> bool:
 
 
 def settled(intake: dict) -> bool:
-    """True when the answers pin down risk aversion: two that agree, or three."""
+    """True when the evidence pins down risk aversion: two kinds that agree, or three of any kind."""
     m = measures(intake)
     return len(m) >= 3 or (len(m) == 2 and agree(m.values()))
 
 
-def needed(intake: dict) -> list:
-    """Takes an intake; returns the risk measures still worth asking for, most useful first
-    (empty once settled). Two are needed; a third only if the first two disagree."""
+def still_needed(intake: dict) -> int:
+    """How many more kinds of risk evidence are needed (0 once settled)."""
     if settled(intake):
-        return []
-    have = measures(intake)
-    unanswered = [m for m in MEASURES if intake.get(m) is None]
+        return 0
+    return max(2 - len(measures(intake)), 1)
+
+
+def needed(intake: dict) -> list:
+    """Takes an intake; returns suggested kinds of evidence to ask for, as many as are still needed,
+    most natural first (empty once settled). Any unanswered kind works equally well."""
+    unanswered = [k for k in MEASURES if intake.get(k) is None]
     if not intake.get("investable_assets"):  # a dollar loss means nothing without the savings amount
-        unanswered = [x for x in unanswered if x != "max_loss_dollars"]
-    return unanswered[: max(2 - len(have), 1)]
+        unanswered = [k for k in unanswered if k != "max_loss_dollars"]
+    return unanswered[: still_needed(intake)]
 
 
 def risk_aversion(intake: dict) -> float | None:
     """Takes an intake; returns the estimated lambda (geometric mean of the measures), or None if
-    no risk answer has been given."""
+    no risk evidence has been given."""
     m = measures(intake)
     if not m:
         return None
@@ -105,20 +151,21 @@ def to_tolerance(lam: float) -> float:
 
 
 def tolerance(intake: dict) -> float | None:
-    """Takes an intake; returns the client's 1-10 risk tolerance from their answers, or None."""
+    """Takes an intake; returns the client's 1-10 risk tolerance from their evidence, or None."""
     lam = risk_aversion(intake)
     return None if lam is None else to_tolerance(lam)
 
 
 def describe(intake: dict) -> dict:
-    """Takes an intake; returns what each answer implies and where the estimate stands (for the
-    assistant and the Settings page)."""
+    """Takes an intake; returns what each piece of evidence implies and where the estimate stands
+    (for the assistant and the Settings page)."""
     m = measures(intake)
     return {
-        "implied_risk_aversion": {k: round(v, 2) for k, v in m.items()},
-        "estimate_risk_aversion": None if not m else round(risk_aversion(intake), 2),
-        "tolerance_1_to_10": None if not m else round(tolerance(intake), 1),
+        "implied_tolerance_1_to_10": {k: round(to_tolerance(v), 1) for k, v in m.items()},
+        "estimate_tolerance_1_to_10": None if not m else round(tolerance(intake), 1),
         "settled": settled(intake),
-        "answers_disagree": len(m) == 2 and not agree(m.values()),
-        "still_needed": needed(intake),
+        "answers_disagree": len(m) >= 2 and not agree(m.values()) and not settled(intake),
+        "more_evidence_needed": still_needed(intake),
+        "any_of_these_kinds_counts": {k: KINDS[k] for k in MEASURES if intake.get(k) is None},
+        "suggested_next": needed(intake),
     }

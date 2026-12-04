@@ -56,8 +56,8 @@ FIELDS = [
     Field("goals", "goals", "What is this money for? For each goal: roughly how much, at what age, "
           "whether it is one payment or a regular income (and until what age), and whether it is a "
           "must-have or a nice-to-have.", ("individual",)),
-    # risk: continuous answers, each a direct measure of risk aversion (models/risk.py). Only the
-    # ones risk.needed() asks for are required: two that agree, or a third if they disagree.
+    # risk: kinds of evidence, each converted to risk aversion by a formula (models/risk.py). Any two
+    # kinds that agree settle it (a third if they disagree); risk.needed() suggests which to ask for.
     Field("max_loss", "number", "In a really bad year (the kind that happens about 1 in 20), what is the "
           "largest fall in your savings you could live with without changing your plans? (a fraction, "
           "e.g. 0.18 for 18%)", ("individual",), required=False, minimum=0.02, maximum=0.8),
@@ -66,6 +66,15 @@ FIELDS = [
           "you would pay to avoid it)", ("individual",), required=False, minimum=-0.15, maximum=0.30),
     Field("max_loss_dollars", "number", "In your own dollars: what is the biggest drop in a bad year you "
           "could sit through?", ("individual",), required=False, minimum=0),
+    Field("target_return", "number", "What yearly return are you hoping for? (a fraction, e.g. 0.08 for 8%)",
+          ("individual",), required=False, minimum=-0.05, maximum=0.30),
+    Field("stock_share", "number", "Roughly what share of your money would you like in stocks? (a fraction, "
+          "e.g. 0.7 for 70%)", ("individual",), required=False, minimum=0, maximum=1),
+    Field("self_rating", "number", "On a scale of 1 (very cautious) to 10 (very aggressive), how would you rate "
+          "your own risk tolerance?", ("individual",), required=False, minimum=1, maximum=10),
+    Field("target_volatility", "number", "How big are the yearly ups and downs you're comfortable with? "
+          "(a fraction: typical yearly swing, e.g. 0.12 for 12%)", ("individual",), required=False,
+          minimum=0.01, maximum=0.6),
     Field("annual_savings", "number", "How much will you add per year?", ("individual",),
           required=False, default=0.0, minimum=0),
     Field("savings_until_age", "int", "Until what age will you keep adding savings?", ("individual",),
@@ -142,6 +151,9 @@ def _check_goals(v, age):
         per_year = g.get("per_year", 1)
         if per_year not in (1, 12):
             raise ValueError(f"goal {i + 1} ({name}): per_year must be 1 (yearly/once) or 12 (monthly)")
+        if per_year == 12 and end is None:
+            raise ValueError(f"goal {i + 1} ({name}): a monthly payment needs an end_age (e.g. 90 for retirement "
+                             "income); ask the client or suggest one to confirm")
         out.append({"name": str(name), "amount": float(amount), "start_age": start, "end_age": end,
                     "per_year": per_year, "essential": bool(g.get("essential", True))})
     return out

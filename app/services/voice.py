@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import io
 import re
+import tempfile
 import wave
+from pathlib import Path
 
 import numpy as np
 import requests
@@ -31,6 +33,32 @@ LANGUAGE = "en"
 # Words Whisper should expect, so financial terms are spelled correctly.
 VOCABULARY = ("Retirement, savings, investments, portfolio, ETF, down payment, mortgage, ESG, stocks, bonds, "
               "Federal Reserve, interest rates, risk tolerance, per month, per year.")
+
+
+DEBUG_FILE = Path(tempfile.gettempdir()) / "stratos-last-recording.wav"  # last recording, for diagnosing mics
+
+
+def is_silent(audio: bytes) -> bool:
+    """Takes WAV bytes; True only if the recording is digital silence (every sample within 4 of
+    zero out of 32,767), which is what an unavailable microphone produces. Quiet speech is not
+    silent: it is boosted and transcribed."""
+    samples = _samples(audio)
+    return samples is not None and samples.size > 0 and int(np.abs(samples.astype(np.int32)).max()) <= 4
+
+
+def describe_recording(audio: bytes) -> dict:
+    """Takes recorded audio; returns its format and loudness, for troubleshooting."""
+    info = {"bytes": len(audio), "starts_with": audio[:4].decode("latin-1")}
+    try:
+        with wave.open(io.BytesIO(audio)) as w:
+            info.update(channels=w.getnchannels(), bits=8 * w.getsampwidth(), rate=w.getframerate(),
+                        seconds=round(w.getnframes() / max(w.getframerate(), 1), 2))
+    except (wave.Error, EOFError) as e:
+        info["wav_error"] = str(e)
+    samples = _samples(audio)
+    if samples is not None and samples.size:
+        info.update(peak=int(np.abs(samples.astype(np.int32)).max()), level_db=round(level_db(audio), 1))
+    return info
 
 
 def level_db(audio: bytes) -> float | None:

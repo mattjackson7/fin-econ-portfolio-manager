@@ -59,7 +59,7 @@ def test_answers_are_recorded_through_the_intake(session):
     assert session["intake"]["age"] == 32 and session["intake"]["investable_assets"] == 120000
     result = json.loads(messages[2]["content"])  # user, assistant tool call, tool result, assistant
     assert result["errors"] == [] and result["still_needed"][0]["variable"] == "goals"
-    assert client.sent[0]["messages"][0]["role"] == "system" and len(client.sent[0]["tools"]) == 5
+    assert client.sent[0]["messages"][0]["role"] == "system" and len(client.sent[0]["tools"]) == 7
 
 
 def test_invalid_answers_come_back_as_errors(session):
@@ -70,10 +70,11 @@ def test_invalid_answers_come_back_as_errors(session):
 def test_status_reports_the_risk_estimate(session, monkeypatch):
     monkeypatch.setattr(profile, "risk_status", lambda: __import__("models.risk").risk.describe(session["intake"]))
     status = assistant.call_tool("get_intake_status", {}, None)
-    assert status["risk_status"]["still_needed"] == ["max_loss", "certainty_equivalent"]
+    assert status["risk_status"]["more_evidence_needed"] == 2
+    assert "target_return" in status["risk_status"]["any_of_these_kinds_counts"]
     assistant.call_tool("set_client_info", {"updates": {"max_loss": 0.2, "certainty_equivalent": 0.03}}, None)
     status = assistant.call_tool("get_intake_status", {}, None)
-    assert status["risk_status"]["settled"] and status["risk_status"]["tolerance_1_to_10"] is not None
+    assert status["risk_status"]["settled"] and status["risk_status"]["estimate_tolerance_1_to_10"] is not None
     assert not status["complete"]  # still needs age, savings and goals
 
 

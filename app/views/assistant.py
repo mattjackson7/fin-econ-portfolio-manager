@@ -57,8 +57,11 @@ if recording is not None and not prompt:
     fingerprint = hash(data)
     if st.session_state.get(_HEARD) != fingerprint:  # each recording is used once
         st.session_state[_HEARD] = fingerprint
-        level = voice.level_db(data)
-        if level is not None and level < voice.SILENT_DB:
+        try:  # keep the last recording so microphone problems can be diagnosed
+            voice.DEBUG_FILE.write_bytes(data)
+        except OSError:
+            pass
+        if voice.is_silent(data):
             st.warning("That recording was silent. Your browser may be using a different microphone (for "
                        "example an iPhone): click the microphone icon in the address bar, choose your "
                        "computer's microphone, and reload the page.")

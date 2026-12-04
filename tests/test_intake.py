@@ -22,7 +22,8 @@ YOUNG_PROFESSIONAL = {
 
 def test_empty_intake_asks_most_important_first():
     order = [f.name for f in missing(new_intake("individual"))]
-    assert order[:5] == ["age", "investable_assets", "goals", "max_loss", "certainty_equivalent"]
+    assert order[:3] == ["age", "investable_assets", "goals"]
+    assert order[3:5] == ["max_loss", "target_return"]  # two kinds of risk evidence (any kinds count)
     assert not is_complete(new_intake("individual"))
 
 
@@ -99,3 +100,10 @@ def test_json_schema_lists_every_variable():
         assert set(schema["properties"]) == {f.name for f in FIELDS if kind in f.for_types}
     props = json_schema("individual")["properties"]
     assert props["max_loss"]["type"] == "number" and props["max_loss"]["maximum"] == 0.8
+
+
+def test_monthly_goal_needs_an_end_age():
+    intake = new_intake("individual")
+    errors = set_values(intake, {"age": 31, "goals": [{"name": "Retirement income", "amount": 5000, "start_age": 60,
+                                                        "per_year": 12}]})
+    assert errors and "end_age" in errors[0] and intake["goals"] is None

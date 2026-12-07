@@ -1,43 +1,58 @@
 Crisis,Strategy,Crisis return,Max drawdown in crisis,Days to recover
-2008 financial crisis,Young professional,-0.5646758247940897,-0.5680605851860674,894.0
-2008 financial crisis,Young professional (shock-aware),-0.5561541787542978,-0.5596055120496924,880.0
-2008 financial crisis,Near-retiree,-0.21496429827277108,-0.21995673404048954,563.0
-2008 financial crisis,Near-retiree (shock-aware),-0.2237469264147548,-0.2297291373939695,568.0
-2008 financial crisis,ESG-focused investor,-0.4481066563987961,-0.4501494478340953,807.0
-2008 financial crisis,ESG-focused investor (shock-aware),-0.4483725887355744,-0.45041438263581923,808.0
-2008 financial crisis,Regional pension plan,-0.1130531431901507,-0.15499777804983983,456.0
-2008 financial crisis,Regional pension plan (shock-aware),-0.10545342836504279,-0.14663434058880098,448.0
-2008 financial crisis,University endowment,-0.515023781237187,-0.5184551782551609,839.0
-2008 financial crisis,University endowment (shock-aware),-0.5042465068840292,-0.5077541305989548,822.0
-2008 financial crisis,Benchmark: 60/40,-0.3554432737861185,-0.3554432737861185,775.0
-2008 financial crisis,Benchmark: equal weight,-0.4579665889057922,-0.46086943302941197,847.0
-2008 financial crisis,Benchmark: minimum variance,0.027872305827246757,-0.05052796238908863,355.0
-2008 financial crisis,Benchmark: Markowitz,-0.23923191302169244,-0.3909528552202428,1375.0
-2020 COVID crash,Young professional,-0.3422177574739558,-0.3422177574739558,107.0
-2020 COVID crash,Young professional (shock-aware),-0.34336250272727975,-0.34336250272727975,115.0
-2020 COVID crash,Near-retiree,-0.15035219615754003,-0.15213219714274817,102.0
-2020 COVID crash,Near-retiree (shock-aware),-0.15181167786213123,-0.15181167786213123,102.0
-2020 COVID crash,ESG-focused investor,-0.26964676719957636,-0.26964676719957636,107.0
-2020 COVID crash,ESG-focused investor (shock-aware),-0.27381860412334125,-0.27381860412334125,105.0
-2020 COVID crash,Regional pension plan,-0.0628206083433901,-0.14087233810586697,35.0
-2020 COVID crash,Regional pension plan (shock-aware),-0.0820993750270621,-0.14991611699239482,36.0
-2020 COVID crash,University endowment,-0.3177465908754187,-0.3177465908754187,105.0
-2020 COVID crash,University endowment (shock-aware),-0.320727645819721,-0.320727645819721,107.0
-2020 COVID crash,Benchmark: 60/40,-0.21547395854824092,-0.21547395854824092,102.0
-2020 COVID crash,Benchmark: equal weight,-0.25926057897605814,-0.25926057897605814,117.0
-2020 COVID crash,Benchmark: minimum variance,-0.047392347795279344,-0.06660096766954926,112.0
-2020 COVID crash,Benchmark: Markowitz,-0.25656709983670334,-0.3458807998496106,163.0
-2022 inflation and rate rises,Young professional,-0.2699735826337334,-0.2699735826337334,489.0
-2022 inflation and rate rises,Young professional (shock-aware),-0.26001583830554675,-0.26001583830554675,385.0
-2022 inflation and rate rises,Near-retiree,-0.1404354006785109,-0.14054159730905136,493.0
-2022 inflation and rate rises,Near-retiree (shock-aware),-0.14377921062215426,-0.1438312099841752,497.0
-2022 inflation and rate rises,ESG-focused investor,-0.24447725596150793,-0.24520437374986315,532.0
-2022 inflation and rate rises,ESG-focused investor (shock-aware),-0.24387609438938818,-0.24429869518285374,528.0
-2022 inflation and rate rises,Regional pension plan,-0.2435297979315041,-0.24433453039896258,1040.0
-2022 inflation and rate rises,Regional pension plan (shock-aware),-0.24193307831413946,-0.24273950846108017,1011.0
-2022 inflation and rate rises,University endowment,-0.2592233448009208,-0.2592233448009208,490.0
-2022 inflation and rate rises,University endowment (shock-aware),-0.25525284407471494,-0.25532226253362555,489.0
-2022 inflation and rate rises,Benchmark: 60/40,-0.2038876055143597,-0.2038876055143597,517.0
-2022 inflation and rate rises,Benchmark: equal weight,-0.1869816611343249,-0.18838163338133884,546.0
-2022 inflation and rate rises,Benchmark: minimum variance,-0.03727340368148535,-0.04072403362615762,425.0
-2022 inflation and rate rises,Benchmark: Markowitz,-0.10131265493456831,-0.22611325598823118,213.0
+2008 financial crisis,Young professional,-0.5646720373991876,-0.5680569105572246,894.0
+2008 financial crisis,Young professional (shock-aware),-0.5561518772491496,-0.5596033826870915,880.0
+2008 financial crisis,Young professional (shock + macro),-0.5540921700276601,-0.5575607239995555,847.0
+2008 financial crisis,Near-retiree,-0.2149637855913321,-0.21995660517304538,563.0
+2008 financial crisis,Near-retiree (shock-aware),-0.22374645414240812,-0.22972917297247597,568.0
+2008 financial crisis,Near-retiree (shock + macro),-0.2163687385775992,-0.2236334079934852,567.0
+2008 financial crisis,ESG-focused investor,-0.44810699295304623,-0.45014982206851706,807.0
+2008 financial crisis,ESG-focused investor (shock-aware),-0.4483732019623754,-0.45041503242634484,808.0
+2008 financial crisis,ESG-focused investor (shock + macro),-0.44844130952989714,-0.4504828900940895,808.0
+2008 financial crisis,Regional pension plan,-0.1130507263089211,-0.15499754839113566,456.0
+2008 financial crisis,Regional pension plan (shock-aware),-0.10545260829514602,-0.14663602541838572,448.0
+2008 financial crisis,Regional pension plan (shock + macro),-0.1030586796885603,-0.14411641389890717,448.0
+2008 financial crisis,University endowment,-0.5150238255490557,-0.5184552848767123,839.0
+2008 financial crisis,University endowment (shock-aware),-0.5042471520022934,-0.5077548409390452,822.0
+2008 financial crisis,University endowment (shock + macro),-0.5078326884167943,-0.5113150083465796,824.0
+2008 financial crisis,Benchmark: 60/40,-0.3554430836021524,-0.3554430836021524,775.0
+2008 financial crisis,Benchmark: equal weight,-0.4579665795602321,-0.46086940489825,847.0
+2008 financial crisis,Benchmark: minimum variance,0.02786040221621322,-0.050527984598711995,355.0
+2008 financial crisis,Benchmark: Markowitz,-0.23923372230681417,-0.39095429938008486,1375.0
+2020 COVID crash,Young professional,-0.34221672862379127,-0.34221672862379127,107.0
+2020 COVID crash,Young professional (shock-aware),-0.34336298811814336,-0.34336298811814336,115.0
+2020 COVID crash,Young professional (shock + macro),-0.3433630420869934,-0.3433630420869934,115.0
+2020 COVID crash,Near-retiree,-0.15035237043478278,-0.1521323154745492,102.0
+2020 COVID crash,Near-retiree (shock-aware),-0.1518117883933905,-0.1518117883933905,102.0
+2020 COVID crash,Near-retiree (shock + macro),-0.1518117219470898,-0.1518117219470898,102.0
+2020 COVID crash,ESG-focused investor,-0.26964652792772315,-0.26964652792772315,107.0
+2020 COVID crash,ESG-focused investor (shock-aware),-0.27381858514338697,-0.27381858514338697,105.0
+2020 COVID crash,ESG-focused investor (shock + macro),-0.2738185843213855,-0.2738185843213855,105.0
+2020 COVID crash,Regional pension plan,-0.06282077895161053,-0.14087259687547948,35.0
+2020 COVID crash,Regional pension plan (shock-aware),-0.08209887956670558,-0.14991581361000128,36.0
+2020 COVID crash,Regional pension plan (shock + macro),-0.08209887971109253,-0.14991581371813367,36.0
+2020 COVID crash,University endowment,-0.3177359323739375,-0.3177359323739375,105.0
+2020 COVID crash,University endowment (shock-aware),-0.3207299075239598,-0.3207299075239598,107.0
+2020 COVID crash,University endowment (shock + macro),-0.32072627930947106,-0.32072627930947106,107.0
+2020 COVID crash,Benchmark: 60/40,-0.21547372220260108,-0.21547372220260108,102.0
+2020 COVID crash,Benchmark: equal weight,-0.2592605956702574,-0.2592605956702574,117.0
+2020 COVID crash,Benchmark: minimum variance,-0.04738936129142868,-0.06659261458623689,112.0
+2020 COVID crash,Benchmark: Markowitz,-0.25656719239977865,-0.3458814496116598,163.0
+2022 inflation and rate rises,Young professional,-0.2699733063319386,-0.2699733063319386,489.0
+2022 inflation and rate rises,Young professional (shock-aware),-0.26001589558433846,-0.26001589558433846,385.0
+2022 inflation and rate rises,Young professional (shock + macro),-0.26174673481742294,-0.26174673481742294,481.0
+2022 inflation and rate rises,Near-retiree,-0.14043539072410938,-0.1405416125314899,493.0
+2022 inflation and rate rises,Near-retiree (shock-aware),-0.14377928872541013,-0.14383131596736398,497.0
+2022 inflation and rate rises,Near-retiree (shock + macro),-0.14467503304053264,-0.1447388327779181,497.0
+2022 inflation and rate rises,ESG-focused investor,-0.24447718452135492,-0.2452043429284132,532.0
+2022 inflation and rate rises,ESG-focused investor (shock-aware),-0.2438759284898333,-0.24429858998645615,528.0
+2022 inflation and rate rises,ESG-focused investor (shock + macro),-0.2450192564343271,-0.24548518816875198,528.0
+2022 inflation and rate rises,Regional pension plan,-0.24353009166351125,-0.24433469160075738,1040.0
+2022 inflation and rate rises,Regional pension plan (shock-aware),-0.24193365297217384,-0.24273995000603876,1011.0
+2022 inflation and rate rises,Regional pension plan (shock + macro),-0.24577252151672635,-0.24657473544110597,1032.0
+2022 inflation and rate rises,University endowment,-0.25922626361678314,-0.25922626361678314,490.0
+2022 inflation and rate rises,University endowment (shock-aware),-0.25523127023577175,-0.2553008334314596,489.0
+2022 inflation and rate rises,University endowment (shock + macro),-0.2555700551452238,-0.2555700551452238,489.0
+2022 inflation and rate rises,Benchmark: 60/40,-0.2038876761374413,-0.2038876761374413,517.0
+2022 inflation and rate rises,Benchmark: equal weight,-0.18698165342536166,-0.1883816198491869,546.0
+2022 inflation and rate rises,Benchmark: minimum variance,-0.03727406874209016,-0.04072494147884409,425.0
+2022 inflation and rate rises,Benchmark: Markowitz,-0.10131143064570935,-0.22611324405963595,213.0

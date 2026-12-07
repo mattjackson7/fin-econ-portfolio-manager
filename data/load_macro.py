@@ -10,6 +10,7 @@ returns:
     yield_10y     DGS10     10-year Treasury yield, % (last trading day of the quarter)
     inflation     PCEPILFE  core PCE inflation over the past 12 months, % (last month)
     unemployment  UNRATE    unemployment rate, % (last month)
+    natural_unemployment  NROU  CBO's natural rate of unemployment, % (the Fed project's u*)
 FRED revises past values from time to time, so re-downloading can change results slightly:
 tell the team before committing a new macro.csv.
 """
@@ -40,6 +41,7 @@ def main() -> None:
         "yield_10y": quarter_end(fred("DGS10")),
         "inflation": quarter_end(100 * (pce / pce.shift(12) - 1)),
         "unemployment": quarter_end(fred("UNRATE")),
+        "natural_unemployment": quarter_end(fred("NROU")),
     }).loc[START:].round(4)
     macro.index.name = "quarter_end"
     macro = macro[macro.index <= pd.Timestamp.today()]  # only quarters that have ended

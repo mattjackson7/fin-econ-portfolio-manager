@@ -14,6 +14,7 @@
 | `optimizer.py` | Mean-variance (optionally vs. liabilities) and minimum-variance with weight cap, ESG minimum and asset-class bounds | [Name] |
 | `benchmarks.py` | Equal weight, 60/40, Markowitz, minimum variance | [Name] |
 | `backtest.py` | Walk-forward backtest with transaction costs and no look-ahead; calendar reviews plus optional shock reviews (after a set fall) and drift rebalancing, with the reason for every trade | [Name] |
+| `policy_rule.py` | The Fed project's public interest-rate rule: today's rule rate, its expected path, how data surprises move it, and the rule rate as known each day (for macro reviews) | [Name] |
 | `macro.py` | Link to the Fed project: each fund's sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the impact of Fed scenarios on a client's portfolio | [Name] |
 | `account.py` | Demo account for the dashboard: the client's money run by the manager since 2024 (a real backtest, scaled to today's value), holdings' returns, and the trades due today | [Name] |
 | `frontier.py` | Efficient frontier within a client's limits, its minimum-variance and tangency (best Sharpe) portfolios, each fund's point, and any portfolio's expected return, volatility and Sharpe | [Name] |

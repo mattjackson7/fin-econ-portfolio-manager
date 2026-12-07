@@ -23,7 +23,7 @@ import pandas as pd  # noqa: E402
 from models.clients import EXAMPLE_INDIVIDUALS, EXAMPLE_INSTITUTIONS  # noqa: E402
 from models.estimation import daily_returns  # noqa: E402
 from models.evaluate import run_backtests, summary_table, to_markdown  # noqa: E402
-from models.portfolio import PortfolioSettings, make_client_strategy  # noqa: E402
+from models.portfolio import REFERENCE_MIX, PortfolioSettings, make_client_strategy  # noqa: E402
 from models.spec import EQUITY_CAP_LONG, EQUITY_CAP_SHORT, equity_cap, profile_to_spec  # noqa: E402
 from models.universe import PRICES_FILE, load_universe, mark_duplicates  # noqa: E402
 
@@ -53,6 +53,19 @@ def cap_line(short, long):
     return change
 
 
+def _shift_mix(mix: dict, change: float) -> dict:
+    """Moves `change` of the reference portfolio from bonds into equity (negative: the other way)."""
+    out = dict(mix)
+    out["equity"] = round(mix["equity"] + change, 4)
+    out["bonds"] = round(mix["bonds"] - change, 4)
+    return out
+
+
+def _mix_label(mix: dict) -> str:
+    """E.g. {"equity": 0.6, "bonds": 0.34, "real_assets": 0.05, "crypto": 0.01} -> "60/34/5/1"."""
+    return "/".join(f"{100 * mix[k]:.0f}" for k in ("equity", "bonds", "real_assets", "crypto") if k in mix)
+
+
 def variants(universe, prices):
     """Takes the universe and prices; returns {variant name: options}, where options may set
     settings (PortfolioSettings), spec (a function changing each client's spec), universe,
@@ -63,6 +76,11 @@ def variants(universe, prices):
         return u
 
     s = PortfolioSettings
+    # the policy numbers moved 10 points down and up from the design, whatever the design is
+    lower = (max(EQUITY_CAP_SHORT - 0.10, 0.0), EQUITY_CAP_LONG - 0.10)
+    higher = (EQUITY_CAP_SHORT + 0.10, min(EQUITY_CAP_LONG + 0.10, 1.0))
+    cautious = _shift_mix(REFERENCE_MIX, -0.20)
+    bold = _shift_mix(REFERENCE_MIX, +0.20)
     return {
         "Full design": {},
         # Part 1: switch one design choice off
@@ -72,10 +90,11 @@ def variants(universe, prices):
         "No 2% minimum position": {"settings": s(min_position=0.0)},
         "No horizon-based equity cap": {"spec": no_equity_cap},
         # Part 2: move one policy number
-        f"Equity cap line 10%->80% (design {EQUITY_CAP_SHORT:.0%}->{EQUITY_CAP_LONG:.0%})": {"spec": cap_line(0.10, 0.80)},
-        "Equity cap line 30%->100%": {"spec": cap_line(0.30, 1.00)},
-        "Reference portfolio 40/55/5 (design 60/35/5)": {"settings": s(reference_mix={"equity": 0.40, "bonds": 0.55, "real_assets": 0.05})},
-        "Reference portfolio 80/15/5": {"settings": s(reference_mix={"equity": 0.80, "bonds": 0.15, "real_assets": 0.05})},
+        f"Equity cap line {lower[0]:.0%}->{lower[1]:.0%} (design {EQUITY_CAP_SHORT:.0%}->{EQUITY_CAP_LONG:.0%})":
+            {"spec": cap_line(*lower)},
+        f"Equity cap line {higher[0]:.0%}->{higher[1]:.0%}": {"spec": cap_line(*higher)},
+        f"Reference portfolio {_mix_label(cautious)} (design {_mix_label(REFERENCE_MIX)})": {"settings": s(reference_mix=cautious)},
+        f"Reference portfolio {_mix_label(bold)}": {"settings": s(reference_mix=bold)},
         "Estimation window 1 year (design 2)": {"walk": {"lookback": 252}},
         "Estimation window 3 years": {"walk": {"lookback": 756}},
         "Trading cost 20 bp (design 5)": {"walk": {"cost_bps": 20.0}},

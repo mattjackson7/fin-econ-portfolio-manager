@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from models.backtest import DRIFT, SCHEDULED, SHOCK, walk_forward
+from models.backtest import DRIFT, MACRO, SCHEDULED, SHOCK, walk_forward
 from models.evaluate import run_backtests, summary_table, trades_table
 
 DAYS = pd.bdate_range("2020-01-01", periods=400)
@@ -59,3 +59,15 @@ def test_reasons_are_kept_and_counted():
     assert trades.loc["triggers"].sum() > trades.loc["calendar"].sum()
     table = summary_table(results)
     assert table.loc["triggers", "Trades per year"] > table.loc["calendar", "Trades per year"]
+
+
+def test_macro_signal_triggers_a_review_when_it_moves_enough():
+    r = pd.DataFrame({"A": 0.0, "B": 0.0}, index=DAYS)
+    signal = pd.Series(2.0, index=DAYS)
+    signal.iloc[250:] = 2.3  # small move: no review
+    signal.iloc[300:] = 2.8  # 0.8 points since the last review: review
+    log = []
+    walk_forward(r, half_half, lookback=100, rebalance_every=None, review_signal=signal, signal_threshold=0.5,
+                 reasons=log)
+    macro_days = [d for d, why in log if why == MACRO]
+    assert macro_days == [DAYS[300]]

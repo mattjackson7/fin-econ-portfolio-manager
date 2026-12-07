@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 # Reasons recorded for each trade (see walk_forward's `reasons` argument).
-SCHEDULED, SHOCK, DRIFT = "scheduled review", "shock review", "drift rebalance"
+SCHEDULED, SHOCK, DRIFT, MACRO = "scheduled review", "shock review", "drift rebalance", "macro review"
 
 
 def walk_forward(
@@ -16,6 +16,8 @@ def walk_forward(
     drift_threshold: float | None = None,
     shock_threshold: float | None = None,
     reasons: list | None = None,
+    review_signal: pd.Series | None = None,
+    signal_threshold: float | None = None,
 ):
     """Backtest a strategy on daily returns.
 
@@ -32,13 +34,16 @@ def walk_forward(
         drift rebalance: when more than `drift_threshold` (e.g. 0.05) of the portfolio has
             drifted away from its target (half the total absolute weight difference), it trades
             back to the same target without re-estimating anything.
-    Both thresholds are off (None) by default, giving plain calendar rebalancing.
+        macro review: when review_signal (e.g. the Fed project's rule rate as it could have been
+            known each day, policy_rule.signal) has moved at least `signal_threshold` since the last
+            review: the data now point to different interest rates, so prices and risks have shifted.
+    All triggers are off (None) by default, giving plain calendar rebalancing.
 
     start: optional first trading date. Use it when early years lack funds a strategy needs
     (e.g. no bond fund had `lookback` days of history before mid-2004). Default: as soon as
     `lookback` days are available.
     reasons: optional list; if given, (date, reason) is appended for every trade, with reason
-    one of SCHEDULED, SHOCK, DRIFT.
+    one of SCHEDULED, SHOCK, MACRO, DRIFT.
 
     Returns (portfolio_returns, target_weights, turnover):
         portfolio_returns: daily returns net of costs, from the first trading day on
@@ -51,6 +56,8 @@ def walk_forward(
     target = np.zeros(n_assets)
     port, targets, turnover = [], {}, {}
     value, value_at_review = 1.0, 1.0
+    signal = None if review_signal is None else review_signal.reindex(returns.index).ffill()
+    signal_at_review = None
 
     first = lookback
     if start is not None:
@@ -61,6 +68,9 @@ def walk_forward(
             reason = SCHEDULED
         elif shock_threshold is not None and value / value_at_review - 1 <= -shock_threshold:
             reason = SHOCK
+        elif (signal is not None and signal_threshold is not None and signal_at_review is not None
+              and pd.notna(signal.iloc[t]) and abs(signal.iloc[t] - signal_at_review) >= signal_threshold):
+            reason = MACRO
         elif drift_threshold is not None and 0.5 * np.abs(current - target).sum() > drift_threshold:
             reason = DRIFT
 
@@ -69,6 +79,8 @@ def walk_forward(
                 window = returns.iloc[t - lookback : t].dropna(axis=1, how="any")
                 target = strategy(window).reindex(returns.columns).fillna(0.0).values
                 value_at_review = value
+                if signal is not None and pd.notna(signal.iloc[t]):
+                    signal_at_review = signal.iloc[t]
             change = np.abs(target - current).sum()
             cost = change * cost_bps / 1e4
             targets[dates[t]] = target

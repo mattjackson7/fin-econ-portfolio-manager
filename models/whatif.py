@@ -33,6 +33,7 @@ import numpy as np
 
 from models.frontier import estimates, risk_return
 from models.intake import is_complete, missing, set_values, to_profile
+from models.policy_rule import cash_rate_for_horizon
 from models.portfolio import build_portfolio
 from models.projection import INFLATION_ASSUMPTION, simulate
 from models.spec import profile_to_spec
@@ -94,7 +95,9 @@ def build_plan(intake: dict, universe, window, risk_free: float, changes: dict |
     weights = build_portfolio(window, universe, spec).weights
     rr = risk_return(weights, estimates(window, universe, spec, risk_free))
     inflation = changes.get("inflation", INFLATION_ASSUMPTION)
-    real = (1 + rr["expected_return"]) / (1 + inflation) - 1
+    # over the client's horizon cash earns the Fed project's rule rate on average, not today's yield
+    cash = cash_rate_for_horizon(spec.stats.get("horizon_years", 20), fallback=risk_free)
+    real = (1 + cash + rr["expected_return"] - risk_free) / (1 + inflation) - 1
     mix = weights.groupby(universe.loc[weights.index, "bucket"]).sum().round(3).to_dict()
     return Plan(prof, spec, weights, changes.get("expected_return", real), changes.get("volatility", rr["volatility"]), mix)
 

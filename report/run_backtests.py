@@ -20,6 +20,7 @@ from models.estimation import daily_returns  # noqa: E402
 from models.evaluate import (  # noqa: E402
     crisis_table, rebalancing_table, run_backtests, summary_table, to_markdown, trades_table, wealth_curves,
 )
+from models import policy_rule  # noqa: E402
 from models.portfolio import make_client_strategy  # noqa: E402
 from models.spec import profile_to_spec  # noqa: E402
 from models.universe import PRICES_FILE, load_universe  # noqa: E402
@@ -31,6 +32,10 @@ SETTINGS = {"lookback": 504, "rebalance_every": 21, "cost_bps": 5.0}
 # portfolio falls 10% since the last one, plus trading back to target if 5% of it has drifted.
 SHOCK_AWARE = {"rebalance_every": 63, "drift_threshold": 0.05, "shock_threshold": 0.10}
 SHOCK_LABEL = " (shock-aware)"
+# Shock-aware plus a macro review whenever the Fed project's public rule rate (as it could have been
+# known at the time, models/policy_rule.signal) has moved 0.5 points since the last review.
+MACRO_THRESHOLD = 0.5
+MACRO_LABEL = " (shock + macro)"
 
 PCT = ("Annual return", "Annual volatility", "Max drawdown", "CVaR 95% (daily)", "Turnover per year",
        "Crisis return", "Max drawdown in crisis", "With rebalancing", "Holding still", "Rebalancing added")
@@ -43,10 +48,13 @@ def main() -> None:
     returns = daily_returns(pd.read_csv(PRICES_FILE, index_col=0, parse_dates=True))[usable]
 
     profiles = EXAMPLE_INDIVIDUALS + EXAMPLE_INSTITUTIONS
+    rule_signal = policy_rule.signal(returns.index)
     clients = {}
     for p in profiles:  # each version gets its own strategy object (they remember their last weights)
         clients[p.name] = make_client_strategy(universe, profile_to_spec(p))
         clients[p.name + SHOCK_LABEL] = (make_client_strategy(universe, profile_to_spec(p)), SHOCK_AWARE)
+        clients[p.name + MACRO_LABEL] = (make_client_strategy(universe, profile_to_spec(p)),
+                                         {**SHOCK_AWARE, "review_signal": rule_signal, "signal_threshold": MACRO_THRESHOLD})
     benchmarks = {"Benchmark: 60/40": sixty_forty, "Benchmark: equal weight": equal_weight,
                   "Benchmark: minimum variance": minimum_variance, "Benchmark: Markowitz": markowitz}
 
@@ -66,12 +74,11 @@ def main() -> None:
     rebal.to_csv(OUT / "rebalancing_effect.csv")
     curves.to_csv(OUT / "growth_of_1_dollar.csv")
     trades.to_csv(OUT / "trades_by_reason.csv")
-    pairs = [(p.name, p.name + SHOCK_LABEL) for p in profiles]
     cols = ["Annual return", "Annual volatility", "Sharpe ratio", "Max drawdown", "Trades per year", "Turnover per year"]
-    compare = pd.DataFrame({
-        n: {**{f"Monthly: {c}": summary.loc[n, c] for c in cols},
-            **{f"Shock-aware: {c}": summary.loc[s, c] for c in cols}} for n, s in pairs}).T.rename_axis("Client")
-    compare.to_csv(OUT / "monthly_vs_shock_aware.csv")
+    settings = {"Monthly": "", "Shock-aware": SHOCK_LABEL, "Shock + macro": MACRO_LABEL}
+    compare = pd.DataFrame([{"Client": p.name, "Rebalancing": k, **summary.loc[p.name + suffix, cols].to_dict()}
+                            for p in profiles for k, suffix in settings.items()]).set_index(["Client", "Rebalancing"])
+    compare.to_csv(OUT / "rebalancing_settings.csv")
 
     end = returns.index.max().date()
     md = [
@@ -81,13 +88,14 @@ def main() -> None:
         f"{SETTINGS['lookback']}-day estimation window, {SETTINGS['cost_bps']:.0f} bp trading cost. "
         f"Benchmarks use the same funds as the clients (duplicates removed). Clients marked{SHOCK_LABEL} are "
         f"reviewed every quarter, immediately after a {SHOCK_AWARE['shock_threshold']:.0%} fall since the last "
-        f"review, and traded back to target when {SHOCK_AWARE['drift_threshold']:.0%} of the portfolio has drifted.",
+        f"review, and traded back to target when {SHOCK_AWARE['drift_threshold']:.0%} of the portfolio has drifted. "
+        f"Clients marked{MACRO_LABEL} also get a review whenever the Fed project's public rule rate, as it could "
+        f"have been known at the time, has moved {MACRO_THRESHOLD} points since the last review.",
         "",
         f"## All clients and benchmarks, {START[:4]} to {end.year}",
         "", to_markdown(summary, PCT), "",
-        "## Monthly rebalancing vs shock-aware rebalancing",
-        "", to_markdown(compare, tuple(f"{k}: {c}" for k in ("Monthly", "Shock-aware") for c in cols
-                                       if c not in ("Sharpe ratio", "Trades per year"))), "",
+        "## Rebalancing settings: monthly, shock-aware, and shock-aware plus macro reviews",
+        "", to_markdown(compare, tuple(c for c in cols if c not in ("Sharpe ratio", "Trades per year"))), "",
         "## Trades by reason (2007 to now, including the first purchase)",
         "", to_markdown(trades, decimals=0), "",
         "## Crises (US stock market peak to trough)",

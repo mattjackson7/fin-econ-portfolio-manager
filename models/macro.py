@@ -175,13 +175,27 @@ def scenario_impact(betas: pd.DataFrame, weights: pd.Series, shock: pd.Series) -
 ACTUAL_RATE, FED_PROJECT_RULE_RATE = 3.67, 5.61
 
 
+def rule_scenario(inflation: float = 0.0, unemployment: float = 0.0) -> pd.Series:
+    """Takes surprises in inflation and unemployment (points); returns the shock if the Fed follows
+    the Fed project's public rule: the rate responds by policy_rule.data_to_rate (+1.90 per point of
+    inflation, -2.33 per point of unemployment) and the 10-year yield by the pass-through."""
+    from models.policy_rule import data_to_rate
+    return fed_scenario(policy_rate=data_to_rate(inflation, unemployment), inflation=inflation,
+                        unemployment=unemployment)
+
+
 def standard_scenarios() -> dict:
-    """Returns the Fed scenarios shown in the report and the dashboard: {name: shock}."""
+    """Returns the Fed scenarios shown in the report and the dashboard: {name: shock}. The last
+    three assume the Fed follows the Fed project's public rule, so the data decide the rate."""
     return {
         f"Fed adopts the Fed project's rule today ({ACTUAL_RATE}% -> {FED_PROJECT_RULE_RATE}%)":
             fed_scenario(policy_rate=FED_PROJECT_RULE_RATE - ACTUAL_RATE),
         "Surprise 1-point rate hike": fed_scenario(policy_rate=1.0),
         "Surprise 1-point rate cut": fed_scenario(policy_rate=-1.0),
         "QE: Fed buys bonds worth 10% of GDP (rates at zero)": fed_scenario(qe_pct_gdp=10.0),
-        "Inflation 2 points higher than expected": fed_scenario(inflation=2.0),
+        "Inflation 2 points higher than expected (no Fed response)": fed_scenario(inflation=2.0),
+        "Public rule: inflation 1 point above expectations (rule raises rates 1.90)": rule_scenario(inflation=1.0),
+        "Public rule: unemployment 1 point above expectations (rule cuts rates 2.33)": rule_scenario(unemployment=1.0),
+        "Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)":
+            rule_scenario(inflation=3.0, unemployment=2.0),
     }

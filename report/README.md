@@ -21,11 +21,16 @@ Figures, tables, and text for the final written report.
 - `crises.csv`: each strategy in the 2008, 2020 and 2022 market falls (loss, worst drop, days to recover)
 - `rebalancing_effect.csv`: what rebalancing during and after each crisis added versus holding still
 - `growth_of_1_dollar.csv`: daily value of $1 for each strategy, for charts
-- `monthly_vs_shock_aware.csv`, `trades_by_reason.csv`: each client with monthly rebalancing vs the shock-aware setting (quarterly review, immediate review after a 10% fall, trade back when 5% has drifted), and how often each traded and why
+- `rebalancing_settings.csv`, `trades_by_reason.csv`: each client under three rebalancing settings (monthly; shock-aware: quarterly review, immediate review after a 10% fall, trade back when 5% has drifted; shock + macro: also a review when the Fed project's public rule rate has moved 0.5 points), and how often each traded and why
+- `watch.md`, `watch.json`: the shock watcher (`report/watch.py`): market fall, the public rule rate, and what each example client's manager would do today
 
 Start date: 2007 for everyone, the first year bond, gold and real-estate funds all have two years of data. Rerun after changing data or models, and commit the results so the report and dashboard match.
 
 Reading the pension: it holds long bonds on purpose to match its liabilities, so its raw return in 2022 looks bad even though its liabilities fell too. Judge it on assets minus liabilities, not raw return.
+
+## Keeping data current
+
+`python3 data/update_all.py` refreshes every dataset in order (fund list, prices, macro data, market factors, the Fed project's rule); `--results` also reruns the backtests, Fed link and shock watcher, and `--robustness` the robustness tables. A GitHub Action (`.github/workflows/update-data.yml`) does the data, results and watcher every Monday, commits them, and opens a GitHub issue if the watcher raises an alert. After it runs, click Sync Changes to get the new data.
 
 ## Robustness
 
@@ -35,6 +40,10 @@ Reading the pension: it holds long bonds on purpose to match its liabilities, so
 - **Part 2, are the results sensitive to the policy numbers?** The equity cap line, the reference portfolio, the estimation window, trading costs, the duplicate threshold and the minimum position, each moved up or down.
 
 Each row shows return, volatility, Sharpe, worst drop, turnover and funds held (averaged over the five clients), the change from the full design, and whether the clients keep the same order from least to most risky. The switches live in `PortfolioSettings` (`models/portfolio.py`); the defaults are the project's design.
+
+## The Fed project's public rule
+
+`models/policy_rule.py` brings the Fed project's rule into this project (parameters from a pinned copy in `data/fed_project/`, inputs from FRED): today's rule rate (5.6% vs the actual 3.75% in Q3 2026), the expected path back to its long-run level (r* + 2, about 3%), and how a data surprise moves the rate (+1 point of inflation: +1.90; +1 point of unemployment: −2.33). Because anyone can compute a public rule, its forecasts are already in market prices: it doesn't predict returns, but it changes what moves them (inflation and jobs data, not Fed meetings). It is used for: macro scenarios where the rule sets the rate response (Fed link tables, the Scenarios page, the assistant); the long-run cash rate in projections and what-ifs (the rule's average over the client's horizon instead of today's T-bill yield); and a macro-review rebalancing trigger tested in the backtests and used by the shock watcher.
 
 ## Link to the Federal Reserve project
 

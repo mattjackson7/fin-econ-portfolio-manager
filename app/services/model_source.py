@@ -31,6 +31,7 @@ from models.macro import estimate_sensitivities, load_macro, market_betas, scena
 from models.metrics import performance_summary
 from models.portfolio import REFERENCE_MIX, build_portfolio, make_client_strategy
 from models.projection import goal_probabilities, growth_projection, real_return, simulate
+from models.policy_rule import cash_rate_for_horizon
 from models.rates import market_risk_free
 from models.spec import profile_to_spec
 from models.universe import PRICES_FILE, load_universe
@@ -124,7 +125,11 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
     frontier = frontier[frontier["expected_return"].cummax() == frontier["expected_return"]].reset_index(drop=True)
 
     savings_years = max((prof.savings_until_age or prof.age) - prof.age, 0)
-    sim = simulate(prof.wealth, prof.goals, prof.age, real_return(current_rr["expected_return"]),
+    # Projections run for years, so cash earns the Fed project's rule rate averaged over the client's
+    # horizon (models/policy_rule.py), not today's T-bill yield; the excess return stays the same.
+    cash = cash_rate_for_horizon(spec.stats.get("horizon_years", 20), fallback=risk_free)
+    long_run_return = cash + current_rr["expected_return"] - risk_free
+    sim = simulate(prof.wealth, prof.goals, prof.age, real_return(long_run_return),
                    current_rr["volatility"], max(HORIZONS), prof.annual_savings, savings_years)
     scenarios = {name: scenario_impact(m["betas"], account.weights, shock)["portfolio"]
                  for name, shock in standard_scenarios().items()}
@@ -134,7 +139,8 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
         projections={h: growth_projection(sim, h) for h in HORIZONS}, goals=goal_probabilities(sim),
         scenarios=scenarios, est=est, min_var=min_var, funds=fund_points(est),
         plan={"wealth": prof.wealth, "goals": prof.goals, "age": prof.age, "savings": prof.annual_savings,
-              "savings_years": savings_years},
+              "savings_years": savings_years, "long_run_cash_rate": cash,
+              "long_run_expected_return": long_run_return},
     )
 
 

@@ -12,6 +12,10 @@
 | `factors.csv` | Daily market series from FRED: broad dollar index, WTI oil, bitcoin, high-yield spread (scenarios and currency exposure). **Generated: do not edit by hand.** | `load_factors.py` |
 | `fund_links.csv` | Each fund's official fact page at its issuer, with the date and way it was checked | Hand (check each link loads and names the fund) |
 
+## Updating everything
+
+`python3 data/update_all.py` runs every download below in the right order (a full price refresh keeps dividend adjustments consistent). A GitHub Action runs it every Monday and commits the result; click Sync Changes afterwards. `data/fed_project/` is a pinned copy of the Fed project's rule parameters and history (`load_fed_project.py`; change its COMMIT to take a newer version).
+
 ## Adding or changing funds
 
 1. Add rows to `ETF data.csv`, or save a new Bloomberg export with the **same column headers** anywhere in `data/`. Every CSV in `data/` with an `ETF Ticker` column is read. If a ticker appears in two files, the file later in alphabetical order wins.

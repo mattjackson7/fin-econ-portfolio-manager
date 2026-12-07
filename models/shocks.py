@@ -65,11 +65,28 @@ class Preset:
     crisis: str | None = None  # a historical replay instead of a factor shock
 
 
+# The Fed project's public rule: policy-rate change per point of inflation and of unemployment.
+try:
+    from models.policy_rule import data_to_rate as _data_to_rate
+    _RULE_INFLATION, _RULE_UNEMPLOYMENT = _data_to_rate(1.0), -_data_to_rate(0.0, 1.0)
+except (FileNotFoundError, KeyError):  # the Fed project's files aren't there: use its published values
+    _RULE_INFLATION, _RULE_UNEMPLOYMENT = 1.9016, 2.3302
+
 PRESETS = {p.key: p for p in [
     Preset("rates_up_1", "Rates +1 pt", "The Fed raises its policy rate by 1 point by surprise.", {"policy_rate": 1.0}),
     Preset("rates_up_3", "Rates +3 pts", "The Fed raises its policy rate by 3 points by surprise.", {"policy_rate": 3.0}),
     Preset("rate_cut_1", "Rate cut −1 pt", "The Fed cuts its policy rate by 1 point by surprise.", {"policy_rate": -1.0}),
     Preset("inflation_2", "Inflation +2 pts", "Inflation comes in 2 points higher than expected.", {"inflation": 2.0}),
+    Preset("rule_inflation_1", "Rule: inflation +1 pt", "Inflation comes in 1 point above expectations and the Fed "
+           "follows the Fed project's public rule, raising rates 1.90 points (1 + 0.90 per point).",
+           {"inflation": 1.0, "policy_rate": _RULE_INFLATION}),
+    Preset("rule_unemployment_1", "Rule: unemployment +1 pt", "Unemployment comes in 1 point above expectations and "
+           "the Fed follows the public rule, cutting rates 2.33 points.",
+           {"unemployment": 1.0, "policy_rate": -_RULE_UNEMPLOYMENT}),
+    Preset("rule_stagflation", "Rule: stagflation", "Inflation +3 points and unemployment +2 points, with the Fed "
+           "following the public rule: the two pull in opposite directions, so rates rise only "
+           f"{3 * _RULE_INFLATION - 2 * _RULE_UNEMPLOYMENT:.2f} points.",
+           {"inflation": 3.0, "unemployment": 2.0, "policy_rate": 3 * _RULE_INFLATION - 2 * _RULE_UNEMPLOYMENT}),
     Preset("oil_up_50", "Oil +50%", "The oil price jumps 50%, with the moves that usually come with it.", {"oil": 0.5}),
     Preset("oil_down_40", "Oil −40%", "The oil price falls 40%, with the moves that usually come with it.", {"oil": -0.4}),
     Preset("equity_crash_30", "Stocks −30%", "U.S. stocks fall 30%, with the moves that usually come with it.",

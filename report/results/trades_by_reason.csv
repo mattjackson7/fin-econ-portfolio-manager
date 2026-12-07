@@ -1,15 +1,20 @@
-Strategy,drift rebalance,scheduled review,shock review
-Young professional,0,239,0
-Young professional (shock-aware),0,80,18
-Near-retiree,0,239,0
-Near-retiree (shock-aware),4,80,3
-ESG-focused investor,0,239,0
-ESG-focused investor (shock-aware),0,80,11
-Regional pension plan,0,239,0
-Regional pension plan (shock-aware),5,80,2
-University endowment,0,239,0
-University endowment (shock-aware),0,80,15
-Benchmark: 60/40,0,239,0
-Benchmark: equal weight,0,239,0
-Benchmark: minimum variance,0,239,0
-Benchmark: Markowitz,0,239,0
+Strategy,drift rebalance,macro review,scheduled review,shock review
+Young professional,0,0,239,0
+Young professional (shock-aware),0,0,80,18
+Young professional (shock + macro),0,30,80,17
+Near-retiree,0,0,239,0
+Near-retiree (shock-aware),4,0,80,3
+Near-retiree (shock + macro),3,30,80,2
+ESG-focused investor,0,0,239,0
+ESG-focused investor (shock-aware),0,0,80,11
+ESG-focused investor (shock + macro),0,30,80,7
+Regional pension plan,0,0,239,0
+Regional pension plan (shock-aware),5,0,80,2
+Regional pension plan (shock + macro),6,30,80,0
+University endowment,0,0,239,0
+University endowment (shock-aware),0,0,80,15
+University endowment (shock + macro),0,30,80,13
+Benchmark: 60/40,0,0,239,0
+Benchmark: equal weight,0,0,239,0
+Benchmark: minimum variance,0,0,239,0
+Benchmark: Markowitz,0,0,239,0

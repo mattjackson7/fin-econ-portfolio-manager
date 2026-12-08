@@ -22,6 +22,7 @@ import streamlit as st
 
 from models import account as acc
 from models import fx as fx_model
+from models import personal
 from models import risk_measures as rm
 from models import shocks
 from models.estimation import daily_returns, reference_weights
@@ -29,7 +30,7 @@ from models.frontier import efficient_frontier, estimates, fund_points, min_vari
 from models.intake import is_complete, to_profile
 from models.macro import estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios
 from models.metrics import performance_summary
-from models.portfolio import REFERENCE_MIX, build_portfolio, make_client_strategy
+from models.portfolio import REFERENCE_MIX, build_portfolio, make_client_strategy, usable_spec
 from models.projection import goal_probabilities, growth_projection, real_return, simulate
 from models.policy_rule import cash_rate_for_horizon
 from models.rates import market_risk_free
@@ -111,7 +112,7 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
     universe, returns = m["universe"], m["returns"]
     answers = json.loads(intake_json)
     prof = to_profile(answers, universe)
-    spec = profile_to_spec(prof)
+    spec = usable_spec(profile_to_spec(prof), universe, returns.iloc[-WINDOW:])
 
     account = acc.simulate_account(returns, make_client_strategy(universe, spec), prof.wealth)
     window = returns.iloc[-WINDOW:]
@@ -128,7 +129,9 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
     # Projections run for years, so cash earns the Fed project's rule rate averaged over the client's
     # horizon (models/policy_rule.py), not today's T-bill yield; the excess return stays the same.
     cash = cash_rate_for_horizon(spec.stats.get("horizon_years", 20), fallback=risk_free)
-    long_run_return = cash + current_rr["expected_return"] - risk_free
+    # Dividends paid out instead of reinvested (optional choice) leave the account, so it grows more slowly.
+    payout = 0.0 if prof.reinvest_dividends else personal.payout_yield(account.weights, universe)
+    long_run_return = cash + current_rr["expected_return"] - risk_free - payout
     sim = simulate(prof.wealth, prof.goals, prof.age, real_return(long_run_return),
                    current_rr["volatility"], max(HORIZONS), prof.annual_savings, savings_years)
     scenarios = {name: scenario_impact(m["betas"], account.weights, shock)["portfolio"]
@@ -140,7 +143,7 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
         scenarios=scenarios, est=est, min_var=min_var, funds=fund_points(est),
         plan={"wealth": prof.wealth, "goals": prof.goals, "age": prof.age, "savings": prof.annual_savings,
               "savings_years": savings_years, "long_run_cash_rate": cash,
-              "long_run_expected_return": long_run_return},
+              "long_run_expected_return": long_run_return, "payout_yield": payout},
     )
 
 
@@ -183,7 +186,7 @@ def _scenario(intake_json: str, risk_free: float, preset: str | None, shock_json
                    prices=m["prices"], universe=u, factors=m["factors"], co_move=co_move)
     value = float(f.account.values.iloc[-1])
     plan = f.plan
-    args = dict(goals=plan["goals"], age=plan["age"], expected_return=real_return(rr["expected_return"]),
+    args = dict(goals=plan["goals"], age=plan["age"], expected_return=real_return(rr["expected_return"] - plan["payout_yield"]),
                 volatility=rr["volatility"], years=max(HORIZONS), annual_savings=plan["savings"],
                 savings_years=plan["savings_years"])
     base, hit = simulate(value, **args), simulate(value * (1 + r.impact), **args)

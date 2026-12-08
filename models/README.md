@@ -3,6 +3,7 @@
 | File | What it does | Owner |
 | --- | --- | --- |
 | `intake.py` | Every variable collected from a client (survey/chat/form), the risk questionnaire and its scoring, validation, conversion to a profile, and `questions_for_portfolio()` (everything still needed, to ask at once) | [Name] |
+| `personal.py` | Optional personal details (account type and its contribution limit, dependents, assets outside the account, withdrawals in the next 36 months, capacity for loss, dividend reinvestment): each left blank changes nothing; given, each tilts the plan slightly. Contribution limits for 2026-2027 (update each November) | [Name] |
 | `risk.py` | Risk aversion measured from continuous answers (bad-year loss, stock share, self-rating, certainty equivalent...), each by a formula; settled by two that agree or any three | [Name] |
 | `whatif.py` | Any what-if: change anything about a copy of the plan (including savings pauses and crashes at any age) and compare, or solve for the input that makes a goal affordable | [Name] |
 | `clients.py` | Survey outputs: individual and institutional client profiles | [Name] |

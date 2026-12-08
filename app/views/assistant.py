@@ -25,6 +25,10 @@ GREETING = ("Hi, I'm the Stratos assistant. To build your portfolio, tell me in 
             "3. How much you'll add each year, and until what age\n"
             "4. Your feel for risk: the biggest bad-year fall you could live with, roughly what share you'd "
             "want in stocks, and a 1–10 self-rating\n\n"
+            "Optional, to tailor it (skip any, the portfolio works without them): the account type (RRSP, TFSA, "
+            "401(k), Roth IRA...), anyone who depends on you, a home or other assets and debts, whether you'll draw "
+            "on this money in the next 3 years, how big a loss you could endure without it changing your life, and "
+            "whether to reinvest dividends.\n\n"
             "Rough answers are fine. Once I have them I'll build the portfolio straight away, and you can ask "
             "me anything, like \"what happens if interest rates rise 3%?\"")
 

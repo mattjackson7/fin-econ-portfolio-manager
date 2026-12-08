@@ -50,6 +50,16 @@ class IndividualProfile:
     excluded_tickers: frozenset[str] = frozenset()
     max_weight: float = 0.25
     equity_limit: float | None = None  # the client's own cap on equity (0-1), replacing the horizon rule
+    # Optional personal details (models/personal.py). Left at these defaults, nothing changes.
+    account_type: str | None = None  # rrsp, tfsa, 401k, roth_ira, traditional_ira, taxable
+    annual_income: float | None = None  # earned income, for RRSP and Roth IRA limits
+    contribution_room: float | None = None  # the client's known remaining room in the account
+    dependents: int | None = None  # people relying on the client financially
+    outside_assets: dict = field(default_factory=dict)  # {kind: dollars}, kinds in personal.OUTSIDE_KINDS
+    short_term_withdrawals: bool | None = None  # will draw on the account for expenses in the next 36 months
+    short_term_amount: float | None = None  # roughly how much, in total, over those 36 months
+    risk_capacity: str | None = None  # the client's own read of their capacity for loss: low, medium, high
+    reinvest_dividends: bool = True
 
 
 @dataclass

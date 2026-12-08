@@ -29,7 +29,7 @@ import os
 from pathlib import Path
 
 from models import whatif
-from models.intake import json_schema, missing, questions_for_portfolio, summary
+from models.intake import account_check, json_schema, optional_extras, questions_for_portfolio, summary
 from models.risk_measures import CONFIDENCES, HORIZONS as RISK_HORIZONS
 from models.shocks import LABELS as SHOCK_LABELS, POINTS, PRESETS, SHOCK_KEYS
 from services import profile
@@ -55,10 +55,18 @@ Your priorities, in order:
    needs to build their portfolio.
 
 HOW STRATOS WORKS (explain it this way when asked):
-- The client's answers (age, savings, goals, risk evidence, ESG preference, exclusions) become a policy: their
+- The client's answers (age, savings, goals, risk evidence, ESG preference, exclusions, plus any optional personal
+  details) become a policy: their
   horizon is the value-weighted time until goals are paid; equity is capped from 20% at a 0-year horizon to 100%
   at 30+ years, unless the client sets their own equity_limit (any level up to 100%, whatever the horizon); risk tolerance is lowered if their goals couldn't afford a big loss (risk capacity); ESG and
   exclusions become limits.
+- Optional personal details tailor it slightly, and the portfolio is built exactly the same without them: the
+  account type checks the contribution limit (RRSP, TFSA, 401(k), Roth/traditional IRA; plus a note on U.S.
+  withholding tax for TFSAs); dependents lower the risk they can afford, and any yearly cost for them paid from
+  the account becomes a goal; a home or other assets add to what could make up a loss, and gold, property, crypto
+  or a business held outside shrink those asset classes inside the account; money they'll withdraw in the next
+  36 months is held in bonds; a low or medium capacity for loss caps the risk used (risk used = the lower of
+  willingness and capacity); dividends paid out instead of reinvested lower projected growth, not the mix.
 - Expected returns are equilibrium returns: the returns that would make a standard 60/34/5/1
   stock/bond/real-asset/crypto portfolio optimal, so the model never chases recent winners. Risk is estimated
   from the last two years of daily returns with Ledoit-Wolf shrinkage. Mean-variance optimization then picks the
@@ -110,11 +118,29 @@ FILLING IN THE PROFILE:
 - ASK FOR EVERYTHING AT ONCE. get_intake_status and set_client_info return ask_all_of_these: every item still
   needed before a portfolio can be built. Whenever it is not empty, ask for ALL of it in ONE message: a short
   numbered checklist (one line each, in your own words, with a quick example answer), and tell them they can
-  answer in one go, in any order, in their own words. Never ask one item at a time and never say "one more
-  thing" unless ask_all_of_these has exactly one item. This is the one place a list is right.
-- Don't ask about optional items (ESG, exclusions, emergency fund, a cap on stocks): apply the defaults in
+  answer in one go, in any order, in their own words. If set_client_info returned errors, put what needs fixing
+  in that same checklist. Never ask one item at a time and never say "one more thing" unless ask_all_of_these
+  has exactly one item. This is the one place a list is right.
+- OPTIONAL EXTRAS, offered once. optional_extras_not_given lists optional personal details (account type,
+  dependents, other assets, withdrawals in the next 36 months, capacity for loss, dividends). In the SAME message
+  as the checklist, add one last line saying they can also mention any of these to tailor the plan, all
+  skippable. Never ask about them in a separate message, never wait for them, and never ask again once offered:
+  the portfolio is built without them. Record them whenever the client mentions them, even later.
+- Prefer a sensible assumption over a follow-up question for details that change little: e.g. a monthly
+  retirement income with no end age gets end_age 90, savings with no stop age stop at the retirement goal's start.
+  Record the assumption and state it in one short line so they can correct it.
+- Don't ask about other optional items (ESG, exclusions, emergency fund, a cap on stocks): apply the defaults in
   assumed_defaults and mention them in one short line ("I've assumed no ESG preference and nothing to avoid;
   tell me if that's wrong").
+- Personal details in passing: "it's in my TFSA" = account_type "tfsa"; "I earn 85k" = annual_income 85000;
+  "two kids" = dependents 2; "I spend 12k a year on the kids from this account until they finish school in 8
+  years" = dependent_support 12000, dependent_support_years 8 (don't also add it as a goal, and don't set
+  dependent_support for costs already listed as a goal); "my house is worth 600k with 200k left on the mortgage"
+  = outside_assets {"home_equity": 400000}; "I'll need 30k from this over the next couple of years" =
+  short_term_withdrawals true, short_term_amount 30000; "I'd rather take the dividends" = reinvest_dividends
+  false; "losing money would really hurt, my job isn't secure" = risk_capacity "low".
+- Contribution limits: when account_check is present, tell the client its message in one sentence (and a note
+  only if it matters to them). Never compute limits yourself.
 - As soon as portfolio_ready is true, call get_portfolio in the same turn and present the portfolio: don't
   wait to be asked.
 - Goals: amounts are per payment ($4,500 a month = amount 4500, per_year 12) and monthly payments need an
@@ -309,26 +335,40 @@ def _goal_words(g: dict) -> str:
 
 DEFAULTS_IN_WORDS = {"esg_preference": "no ESG preference", "excluded_categories": "nothing to avoid",
                      "emergency_fund": "no emergency fund set aside", "annual_savings": "no further savings",
-                     "equity_limit": "the share in stocks set by your horizon"}
+                     "equity_limit": "the share in stocks set by your horizon",
+                     "reinvest_dividends": "dividends reinvested"}
 
 
-def _status() -> dict:
+def _status(errors: list | None = None) -> dict:
+    """What is recorded, what is still needed (all of it, to ask at once), the optional extras not yet
+    given, the account's contribution check, and one instruction for the next message."""
     intake = profile.intake()
     ask = questions_for_portfolio(intake)
     ready = not profile.missing_required()
+    extras = optional_extras(intake)
     out = {
         "answered": summary(intake),
         "portfolio_ready": ready,
         "ask_all_of_these": [{"variable": f.name, "question": f.question} for f in ask],
+        "optional_extras_not_given": [{"variable": k, "ask": v} for k, v in extras.items()],
         "assumed_defaults": [DEFAULTS_IN_WORDS[k] for k in DEFAULTS_IN_WORDS if intake.get(k) is None],
-        "optional_not_yet_given": [f.name for f in missing(intake) if f.name not in {a.name for a in ask}
-                                   and f.name not in profile.missing_required()],
     }
+    check = account_check(intake)
+    if check:
+        out["account_check"] = check
+    fix = " and what needs fixing from errors" if errors else ""
     if ask:
-        out["instruction"] = ("Ask for every item in ask_all_of_these in ONE message, as a short numbered checklist."
-                              if len(ask) > 1 else "Ask for this last item.")
+        out["instruction"] = (
+            (f"Ask for every item in ask_all_of_these{fix} in ONE message, as a short numbered checklist."
+             if len(ask) > 1 or errors else "Ask for this last item.")
+            + (" In that same message, if you haven't already, add one line offering optional_extras_not_given "
+               "(all optional, skip any). Never ask about them separately." if extras else ""))
+    elif errors:
+        out["instruction"] = ("Some values were rejected: ask to fix them in ONE message. Optional details never "
+                              "hold up the portfolio.")
     elif ready:
-        out["instruction"] = "The profile is complete: call get_portfolio now and present it."
+        out["instruction"] = ("The profile is complete: call get_portfolio now and present it. Don't ask for "
+                              "optional extras as a follow-up; they never hold up the portfolio.")
     out["risk_status"] = profile.risk_status()
     return out
 
@@ -348,6 +388,8 @@ def _portfolio(source) -> dict:
         "goal_probabilities": {g.name: round(g.probability, 3) for g in source.goal_outlook(profile.intake())},
         "proposed_trades": [{"ticker": t.ticker, "from": round(t.current_weight, 4), "to": round(t.target_weight, 4),
                              "reason": t.reason} for t in source.proposed_trades()],
+        "account_check": account_check(profile.intake()),
+        "optional_extras_not_given": list(optional_extras(profile.intake())),
         "notes": ["Figures are model estimates and backtests (values in dollars, returns as fractions).",
                   "The account is a demo: the client's money run by the manager since 2024, scaled to today's value."],
     }
@@ -442,7 +484,7 @@ def call_tool(name: str, arguments: dict, source) -> dict:
         updates = arguments.get("updates", {})
         errors = profile.update(updates)
         out = {"stored": [k for k in updates if not any(e.startswith(f"{k}:") for e in errors)],
-               "errors": errors, **_status()}
+               "errors": errors, **_status(errors)}
         goals = profile.goals()
         if "goals" in updates and goals:  # in words, so a wrong amount or frequency is easy to spot
             out["goals_in_words"] = [_goal_words(g) for g in goals]

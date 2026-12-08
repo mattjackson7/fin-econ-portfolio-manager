@@ -33,8 +33,9 @@ import numpy as np
 
 from models.frontier import estimates, risk_return
 from models.intake import is_complete, missing, set_values, to_profile
+from models.personal import payout_yield
 from models.policy_rule import cash_rate_for_horizon
-from models.portfolio import build_portfolio
+from models.portfolio import build_portfolio, usable_spec
 from models.projection import INFLATION_ASSUMPTION, simulate
 from models.spec import profile_to_spec
 
@@ -91,13 +92,14 @@ def build_plan(intake: dict, universe, window, risk_free: float, changes: dict |
     prof = to_profile(intake, universe)
     if changes.get("risk_tolerance") is not None:
         prof = replace(prof, risk_tolerance=float(changes["risk_tolerance"]))
-    spec = profile_to_spec(prof)
+    spec = usable_spec(profile_to_spec(prof), universe, window)
     weights = build_portfolio(window, universe, spec).weights
     rr = risk_return(weights, estimates(window, universe, spec, risk_free))
     inflation = changes.get("inflation", INFLATION_ASSUMPTION)
     # over the client's horizon cash earns the Fed project's rule rate on average, not today's yield
     cash = cash_rate_for_horizon(spec.stats.get("horizon_years", 20), fallback=risk_free)
-    real = (1 + cash + rr["expected_return"] - risk_free) / (1 + inflation) - 1
+    payout = 0.0 if prof.reinvest_dividends else payout_yield(weights, universe)  # paid out, not reinvested
+    real = (1 + cash + rr["expected_return"] - risk_free - payout) / (1 + inflation) - 1
     mix = weights.groupby(universe.loc[weights.index, "bucket"]).sum().round(3).to_dict()
     return Plan(prof, spec, weights, changes.get("expected_return", real), changes.get("volatility", rr["volatility"]), mix)
 

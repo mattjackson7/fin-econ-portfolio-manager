@@ -15,7 +15,7 @@ the first item from missing(). json_schema() describes the variables for a chatb
 """
 from dataclasses import dataclass, field
 
-from models import risk
+from models import personal, risk
 from models.clients import IndividualProfile, InstitutionalProfile
 from models.goals import Goal
 from models.universe import CATEGORY_RULES
@@ -34,7 +34,7 @@ INSTITUTION_TOLERANCE = {"low": 3.0, "medium": 5.5, "high": 8.0}  # committee ri
 # ---- The variables ----
 @dataclass(frozen=True)
 class Field:
-    """One client variable. kind: int, number, choice, goals, categories, ranges."""
+    """One client variable. kind: int, number, choice, yesno, goals, categories, ranges, assets."""
 
     name: str
     kind: str
@@ -84,6 +84,33 @@ FIELDS = [
     Field("equity_limit", "number", "What is the most you would want in stocks, as a hard limit? (a fraction, "
           "e.g. 1.0 for up to 100%; leave unset to let your horizon decide)", ("individual",), required=False,
           minimum=0, maximum=1),
+    # Optional personal details (models/personal.py). None is ever required: each one left blank
+    # changes nothing, and the portfolio is built exactly as it would be without it.
+    Field("account_type", "choice", "What kind of account is this: RRSP, TFSA, 401(k), Roth IRA, traditional IRA, "
+          "or a regular taxable account? (used to check your contribution limit)", ("individual",), required=False,
+          choices=tuple(personal.ACCOUNT_TYPES)),
+    Field("annual_income", "number", "Your yearly earned income before tax (for the RRSP 18% limit and Roth IRA "
+          "income limits)", ("individual",), required=False, minimum=0),
+    Field("contribution_room", "number", "Your remaining contribution room in this account, if you know it (e.g. "
+          "from your CRA Notice of Assessment or My Account)", ("individual",), required=False, minimum=0),
+    Field("dependents", "int", "How many people rely on you financially (children, a partner, parents)?",
+          ("individual",), required=False, minimum=0, maximum=20),
+    Field("dependent_support", "number", "How much a year will you pay for your dependents out of THIS investment "
+          "account? (0 if it comes from your income)", ("individual",), required=False, minimum=0),
+    Field("dependent_support_years", "int", "For about how many more years will you pay for them?", ("individual",),
+          required=False, minimum=1, maximum=40),
+    Field("outside_assets", "assets", "What else do you own outside this account, in dollars: home equity (value "
+          "minus mortgage), other property, gold or other precious metals, cash/GICs/CDs, bonds, stocks in other "
+          "accounts, a business or employer stock, crypto; and any other debts?", ("individual",), required=False),
+    Field("short_term_withdrawals", "yesno", "Do you expect to use this account to cover ongoing or short-term "
+          "expenses during the next 36 months?", ("individual",), required=False),
+    Field("short_term_amount", "number", "Roughly how much in total will you take out over those 36 months?",
+          ("individual",), required=False, minimum=0),
+    Field("risk_capacity", "choice", "Apart from how you feel about risk: how much loss could you endure without it "
+          "changing your life (think job security, other savings, how soon you need the money): low, medium or high?",
+          ("individual",), required=False, choices=tuple(personal.RISK_CAPACITY_CAP)),
+    Field("reinvest_dividends", "yesno", "Should dividends and interest be reinvested (the default) or paid out "
+          "to you?", ("individual",), required=False, default=True),
     # institutions
     Field("institution_kind", "choice", "Is the institution a pension plan or an endowment/foundation?",
           ("institution",), choices=("pension", "endowment")),
@@ -170,6 +197,22 @@ def _check(f: Field, v, intake):
         if v not in f.choices:
             raise ValueError(f"must be one of {list(f.choices)}")
         return v
+    if f.kind == "yesno":
+        if not isinstance(v, bool):
+            raise ValueError("must be true or false")
+        return v
+    if f.kind == "assets":
+        if not isinstance(v, dict):
+            raise ValueError("must map kinds of asset to dollar amounts")
+        out = {}
+        for k, amount in v.items():
+            if k not in personal.OUTSIDE_KINDS:
+                raise ValueError(f"unknown kind {k!r}; use {list(personal.OUTSIDE_KINDS)}")
+            if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
+                raise ValueError(f"{k}: must be a dollar amount of 0 or more")
+            if amount:
+                out[k] = float(amount)
+        return out
     if f.kind == "goals":
         return _check_goals(v, intake.get("age") if f.name == "goals" else 0)
     if f.kind == "categories":
@@ -272,6 +315,36 @@ def questions_for_portfolio(intake: dict) -> list[Field]:
     return list(dict.fromkeys(out))
 
 
+# Optional details that tailor the plan, offered once in the same message as the required questions
+# (never as a follow-up, and never holding up the portfolio): variable -> what to ask, in a few words.
+# Follow-on details (income, room, support years, amount) belong to the item before them.
+OPTIONAL_EXTRAS = {
+    "account_type": "the account type (RRSP, TFSA, 401(k), Roth IRA, traditional IRA or taxable), to check "
+                    "the contribution limit (with income or known room if they have it)",
+    "dependents": "how many people rely on them, and any yearly cost for them paid from this account (for how long)",
+    "outside_assets": "a home (value minus mortgage) or other assets (property, gold, cash, a business, crypto) "
+                      "and other debts",
+    "short_term_withdrawals": "whether they'll use this account for expenses in the next 36 months, and roughly how much",
+    "risk_capacity": "how much loss they could endure without it changing their life: low, medium or high",
+    "reinvest_dividends": "whether to reinvest dividends (the default) or pay them out",
+}
+
+
+def optional_extras(intake: dict) -> dict:
+    """Takes an intake; returns {variable: what to ask} for the optional personal details not given yet
+    (individuals only). Skipping any of them is always fine."""
+    if intake["client_type"] != "individual":
+        return {}
+    return {k: v for k, v in OPTIONAL_EXTRAS.items() if intake.get(k) is None}
+
+
+def account_check(intake: dict) -> dict | None:
+    """Takes an intake; returns whether the planned yearly savings fit the account's contribution limit
+    (personal.contribution_check), or None if no account type was given."""
+    return personal.contribution_check(intake.get("account_type"), intake.get("age"), intake.get("annual_savings"),
+                                       intake.get("annual_income"), intake.get("contribution_room"))
+
+
 def is_complete(intake: dict) -> bool:
     """True when every required variable is answered, so a portfolio can be built."""
     return not missing(intake, include_optional=False)
@@ -293,6 +366,21 @@ def _goals(raw):
                  payments_per_year=g["per_year"], essential=g["essential"]) for g in raw or []]
 
 
+def _personal_goals(intake: dict) -> list[Goal]:
+    """Takes an intake; returns the cash flows implied by the optional personal details: yearly support
+    for dependents paid from the account, and withdrawals over the next 36 months. Empty if not given."""
+    age, out = intake["age"], []
+    support = intake.get("dependent_support")
+    if support:
+        years = intake.get("dependent_support_years") or personal.DEFAULT_SUPPORT_YEARS
+        out.append(Goal("Support for dependents", support, start=age + 1, end=age + 1 + years))
+    amount = intake.get("short_term_amount")
+    if amount and intake.get("short_term_withdrawals") is not False:
+        n = personal.SHORT_TERM_YEARS
+        out.append(Goal("Withdrawals in the next 3 years", amount / n, start=age + 1, end=age + 1 + n))
+    return out
+
+
 def to_profile(intake: dict, universe, name: str = "Client"):
     """Takes a complete intake and the fund universe; returns the IndividualProfile or
     InstitutionalProfile that models/spec.py turns into optimizer inputs."""
@@ -308,12 +396,19 @@ def to_profile(intake: dict, universe, name: str = "Client"):
         emergency = _value(intake, "emergency_fund")
         if emergency:
             goals.append(Goal("Emergency reserve", emergency, start=age + 1))
+        goals += _personal_goals(intake)
         return IndividualProfile(
             name, age=age, wealth=intake["investable_assets"],
             risk_tolerance=risk.tolerance(intake), goals=goals,
             annual_savings=_value(intake, "annual_savings"),
             savings_until_age=intake.get("savings_until_age") or age,
             min_esg_score=esg, excluded_tickers=excluded, equity_limit=intake.get("equity_limit"),
+            account_type=intake.get("account_type"), annual_income=intake.get("annual_income"),
+            contribution_room=intake.get("contribution_room"), dependents=intake.get("dependents"),
+            outside_assets=dict(intake.get("outside_assets") or {}),
+            short_term_withdrawals=intake.get("short_term_withdrawals"),
+            short_term_amount=intake.get("short_term_amount"), risk_capacity=intake.get("risk_capacity"),
+            reinvest_dividends=_value(intake, "reinvest_dividends"),
         )
     kind = intake["institution_kind"]
     return InstitutionalProfile(
@@ -354,6 +449,12 @@ def json_schema(client_type: str) -> dict:
                 s["maximum"] = f.maximum
         elif f.kind == "choice":
             s = {"type": "string", "enum": list(f.choices)}
+        elif f.kind == "yesno":
+            s = {"type": "boolean"}
+        elif f.kind == "assets":
+            s = {"type": "object", "additionalProperties": False, "properties": {
+                k: {"type": "number", "minimum": 0, "description": label}
+                for k, (label, *_rest) in personal.OUTSIDE_KINDS.items()}}
         elif f.kind == "goals":
             s = {"type": "array", "items": goal}
         elif f.kind == "categories":
@@ -373,12 +474,19 @@ def summary(intake: dict) -> list[str]:
     for f in fields_for(intake["client_type"]):
         v = intake.get(f.name)
         if v is None:
-            shown = f"(default: {f.default})" if f.default is not None and not _is_required(f, intake) else "(missing)"
+            if _is_required(f, intake):
+                shown = "(missing)"
+            elif f.default is not None:
+                shown = f"(default: {f.default})"
+            else:
+                shown = "(not given; optional)"
         elif f.kind == "goals":
             shown = "; ".join(
                 f"{g['name']}: ${g['amount']:,.0f}{'/month' if g['per_year'] == 12 else ''} at {g['start_age']}"
                 + (f"-{g['end_age']}" if g["end_age"] else "") + ("" if g["essential"] else " (nice-to-have)")
                 for g in v) or "none"
+        elif f.kind == "assets":
+            shown = "; ".join(f"{k} ${a:,.0f}" for k, a in v.items()) or "none"
         else:
             shown = v
         lines.append(f"{f.name}: {shown}")

@@ -4,11 +4,12 @@ Every rule is a short function of a few named constants (the POLICY section belo
 number in a client's spec can be explained in one sentence, and spec.reasons records those
 sentences for the report and the dashboard.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from models import goals as g
+from models import personal
 from models.clients import IndividualProfile, InstitutionalProfile
 
 # ---- POLICY: the team's judgment calls. Change them here, nowhere else. ----
@@ -57,6 +58,9 @@ class PortfolioSpec:
         (surplus risk) instead of the risk of assets alone. Used for pensions.
     reasons: one plain-English sentence per rule applied.
     stats: numbers worth showing (horizon, funded ratio, required return).
+    fallback: the same spec without the optional personal limits (models/personal.py), used if those
+        limits can't all be met with the client's funds, so optional details never stop a portfolio
+        from being built. None when no personal limit was applied.
     """
 
     risk_aversion: float
@@ -67,6 +71,7 @@ class PortfolioSpec:
     liability_hedge: dict[str, float] = field(default_factory=dict)
     reasons: list[str] = field(default_factory=list)
     stats: dict[str, float | None] = field(default_factory=dict)
+    fallback: "PortfolioSpec | None" = field(default=None, repr=False, compare=False)
 
 
 def tolerance_to_risk_aversion(tolerance: float) -> float:
@@ -96,6 +101,44 @@ def _default_buckets(eq_cap: float) -> dict[str, tuple[float, float]]:
             "crypto": (0.0, CRYPTO_CAP)}
 
 
+RELAXED_NOTE = ("Your personal details asked for tighter asset-class limits than can be combined with your other "
+                "rules (ESG, exclusions, fund caps), so the standard limits are used instead.")
+
+
+def _personal_limits(p: IndividualProfile, buckets: dict) -> tuple[list[str], list[str]]:
+    """Takes an individual's profile and their bucket bounds; applies the optional personal details
+    (models/personal.py) to the bounds in place. Returns (a sentence for each limit changed, other
+    notes such as the contribution check). With none of the details given, nothing changes and both
+    lists are empty."""
+    reasons = []
+    held = personal.outside_exposure(p.outside_assets)
+    for bucket, name in (("real_assets", "real assets (gold and property)"), ("crypto", "crypto")):
+        lo, hi = buckets[bucket]
+        new = personal.scaled_cap(hi, p.wealth, held.get(bucket, 0.0))
+        if new < hi:
+            buckets[bucket] = (lo, new)
+            reasons.append(f"Up to {new:.0%} in {name}, down from {hi:.0%}: you already hold some outside this account.")
+    lo, hi = buckets["equity"]
+    new = max(personal.scaled_cap(hi, p.wealth, held.get("equity", 0.0)), hi - personal.MAX_EQUITY_CAP_CUT)
+    if new < hi:
+        buckets["equity"] = (lo, new)
+        reasons.append(f"Equity limited to {new:.0%} (from {hi:.0%}): stocks or a business you hold elsewhere "
+                       "already tie part of your wealth to the stock market.")
+    floor = personal.short_term_floor(p.short_term_withdrawals, p.short_term_amount, p.wealth)
+    if floor > 0:
+        buckets["bonds"] = (max(buckets["bonds"][0], floor), buckets["bonds"][1])
+        reasons.append(f"At least {floor:.0%} in bonds: money you expect to take out over the next "
+                       f"{personal.SHORT_TERM_YEARS} years, so withdrawals never force selling stocks in a crash.")
+    notes = []
+    if not p.reinvest_dividends:
+        notes.append("Dividends and interest are paid out to you, not reinvested. This doesn't change the mix; "
+                       "projections assume that income leaves the account.")
+    check = personal.contribution_check(p.account_type, p.age, p.annual_savings, p.annual_income, p.contribution_room)
+    if check:
+        notes.append(f"Account: {check['account']}. {check['message']}")
+    return reasons, notes
+
+
 def individual_spec(p: IndividualProfile) -> PortfolioSpec:
     """Takes an IndividualProfile; returns its PortfolioSpec."""
     reasons = []
@@ -110,14 +153,34 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
     else:
         raise ValueError(f"{p.name}: give either goals or horizon_years.")
 
-    funded = g.funded_ratio(p.wealth, p.annual_savings, savings_years, p.goals, p.age)
+    # Risk capacity: what the client's resources can afford to lose. Outside assets (optional) add to
+    # the resources; dependents and the client's own read of their capacity (optional) can lower it.
+    credit = personal.capacity_credit(p.outside_assets)
+    resources = max(p.wealth + credit, 0.0) if credit else p.wealth
+    funded = g.funded_ratio(resources, p.annual_savings, savings_years, p.goals, p.age)
+    if credit > 0:
+        debts = "; your other debts are subtracted" if "debts" in p.outside_assets else ""
+        reasons.append(f"What you own outside this account adds ${credit:,.0f} to what could make up a loss (part of "
+                       f"its value, since it isn't set aside for these goals{debts}).")
+    elif credit < 0:
+        reasons.append(f"Debts outside this account take ${-credit:,.0f} from what could make up a loss.")
     capacity = capacity_tolerance(funded)
+    limits = [(capacity, f"resources cover {funded:.0%} of essential goals, so a large loss could not be made up")]
+    if p.dependents:
+        lowered = personal.dependent_capacity(capacity, p.dependents)
+        who = f"{p.dependents} dependent{'s' if p.dependents > 1 else ''}"
+        rely = "rely" if p.dependents > 1 else "relies"
+        limits = [(lowered, f"resources cover {funded:.0%} of essential goals and {who} {rely} on you, so a large "
+                            f"loss would be harder to make up")]
+        reasons.append(f"{who} {'lower' if p.dependents > 1 else 'lowers'} the risk you can afford from "
+                       f"{capacity:.1f} to {lowered:.1f} of 10.")
+    stated = personal.stated_capacity_cap(p.risk_capacity)
+    if stated is not None:
+        limits.append((stated, f"you rated your capacity for loss as {p.risk_capacity}"))
+    capacity, why = min(limits, key=lambda x: x[0])
     tolerance = min(p.risk_tolerance, capacity)
     if capacity < p.risk_tolerance:
-        reasons.append(
-            f"Risk tolerance lowered from {p.risk_tolerance:.1f} to {tolerance:.1f}: resources cover "
-            f"{funded:.0%} of essential goals, so a large loss could not be made up."
-        )
+        reasons.append(f"Risk tolerance lowered from {p.risk_tolerance:.1f} to {tolerance:.1f}: {why}.")
     else:
         reasons.append(f"Risk tolerance {p.risk_tolerance:.1f} as stated; essential goals are {funded:.0%} funded.")
 
@@ -133,16 +196,22 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         eq_cap = float(p.equity_limit)
     else:
         reasons.append(f"Equity capped at {eq_cap:.0%} because of the {hz:.0f}-year horizon.")
-    return PortfolioSpec(
+    buckets = _default_buckets(eq_cap)
+    standard = dict(buckets)
+    limit_reasons, notes = _personal_limits(p, buckets)
+    spec = PortfolioSpec(
         risk_aversion=tolerance_to_risk_aversion(tolerance),
-        bucket_bounds=_default_buckets(eq_cap),
+        bucket_bounds=buckets,
         max_weight=p.max_weight,
         min_esg_score=p.min_esg_score,
         excluded_tickers=p.excluded_tickers,
-        reasons=reasons,
+        reasons=reasons + limit_reasons + notes,
         stats={"horizon_years": hz, "funded_ratio": funded, "tolerance_used": tolerance,
                "required_real_return": req},
     )
+    if buckets != standard:
+        spec.fallback = replace(spec, bucket_bounds=standard, reasons=reasons + [RELAXED_NOTE] + notes)
+    return spec
 
 
 def institutional_spec(p: InstitutionalProfile) -> PortfolioSpec:

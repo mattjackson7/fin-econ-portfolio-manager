@@ -120,6 +120,22 @@ def check_feasible(funds: pd.DataFrame, spec: PortfolioSpec) -> None:
         raise InfeasibleSpec("The asset-class, ESG and fund-size limits conflict with each other.")
 
 
+def usable_spec(spec: PortfolioSpec, universe: pd.DataFrame, returns: pd.DataFrame,
+                settings: "PortfolioSettings | None" = None) -> PortfolioSpec:
+    """Takes a spec, the universe and the daily returns the portfolio will be built from; returns the
+    spec, or its fallback (the same spec without the optional personal limits) if those limits can't
+    be met with the client's eligible funds. Specs without a fallback come back unchanged."""
+    if spec.fallback is None:
+        return spec
+    settings = settings or DEFAULT_SETTINGS
+    funds = eligible_funds(universe, spec, returns.dropna(axis=1, how="any").columns, settings.skip_duplicates)
+    try:
+        check_feasible(funds.assign(esg=esg_scores(funds, universe)), spec)
+        return spec
+    except InfeasibleSpec:
+        return spec.fallback
+
+
 def explain_limits(w: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec) -> list[str]:
     """Takes final weights, the eligible funds and the spec; returns a sentence for each
     limit the portfolio is pressed against (the limits that shaped it)."""
@@ -151,6 +167,7 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
 
     Funds with any missing return in the window (not yet launched) are left out, so funds
     with different start dates can share one universe."""
+    spec = usable_spec(spec, universe, returns, settings)  # optional personal limits never block a portfolio
     returns = returns.dropna(axis=1, how="any")
     funds = eligible_funds(universe, spec, returns.columns, settings.skip_duplicates)
     funds = funds.assign(esg=esg_scores(funds, universe))

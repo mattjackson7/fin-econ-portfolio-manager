@@ -5,6 +5,8 @@ so the limits, choices and validation are the model's own.
 """
 import streamlit as st
 
+from models import personal
+from models.intake import account_check
 from services import persist, profile
 from ui import components as ui
 from ui import format as fmt
@@ -49,6 +51,26 @@ def number(name: str, label: str, step: int = 1, placeholder: str | None = None)
                     on_change=save, args=(name, persist.wkey(f"set-{name}")))
     if profile.error(name):
         st.error(profile.error(name))
+
+
+def choice(name: str, label: str, labels: dict, help: str | None = None) -> None:
+    """A segmented choice bound to an optional intake variable; clicking the selected option again
+    clears it (back to "not given")."""
+    st.segmented_control(label, tuple(labels), format_func=labels.get, default=profile.get(name), help=help,
+                         key=persist.wkey(f"set-{name}"), on_change=save, args=(name, persist.wkey(f"set-{name}")))
+    if profile.error(name):
+        st.error(profile.error(name))
+
+
+def save_outside(kind: str, key: str) -> None:
+    """Widget callback: stores one kind of outside asset (blank or 0 removes it)."""
+    held = dict(profile.get("outside_assets", {}))
+    value = st.session_state[key]
+    if value:
+        held[kind] = value
+    else:
+        held.pop(kind, None)
+    profile.update({"outside_assets": held or None})
 
 
 def section(title: str, intro: str):
@@ -125,6 +147,52 @@ with section("Constraints", "Limits the optimizer must respect, whatever the exp
     st.multiselect("Investments to avoid", profile.CATEGORIES, format_func=fmt.label,
                    default=profile.get("excluded_categories", []), placeholder="None",
                    key=persist.wkey("set-excluded"), on_change=save, args=("excluded_categories", persist.wkey("set-excluded")))
+
+ui.divider()
+
+
+with section("Personal details", "All optional. Each one tailors the plan a little; leave any blank and the "
+                                 "portfolio is built exactly as it would be without it."):
+    a, b = st.columns(2)
+    with a:
+        st.selectbox("Account type", tuple(personal.ACCOUNT_TYPES), format_func=lambda k: personal.ACCOUNT_TYPES[k][0].upper()
+                     + personal.ACCOUNT_TYPES[k][1:], index=None if profile.get("account_type") is None
+                     else tuple(personal.ACCOUNT_TYPES).index(profile.get("account_type")), placeholder="Not set",
+                     key=persist.wkey("set-account_type"), on_change=save,
+                     args=("account_type", persist.wkey("set-account_type")),
+                     help="Used to check your yearly savings against the account's contribution limit.")
+        number("annual_income", "Earned income per year", step=1000, placeholder="Dollars (for RRSP / Roth limits)")
+        number("contribution_room", "Contribution room left, if known", step=500, placeholder="Dollars")
+    with b:
+        number("dependents", "People who depend on you", placeholder="Number")
+        number("dependent_support", "Paid for them from this account, per year", step=1000, placeholder="Dollars")
+        number("dependent_support_years", "For how many more years", placeholder=f"Years (default {personal.DEFAULT_SUPPORT_YEARS})")
+    check = account_check(profile.intake())
+    if check:
+        ui.note(" ".join([check["message"], *check["notes"]]))
+    ui.gap(4)
+    c, d = st.columns(2)
+    with c:
+        choice("short_term_withdrawals", "Using this money for expenses in the next 36 months?", {True: "Yes", False: "No"},
+               help="Money you'll take out soon is held in bonds, so a crash never forces selling stocks.")
+        number("short_term_amount", "Roughly how much over those 36 months", step=1000, placeholder="Dollars")
+    with d:
+        choice("risk_capacity", "Capacity for loss", {"low": "Low", "medium": "Medium", "high": "High"},
+               help="Apart from how you feel about risk: how much loss you could endure without it changing your life "
+                    "(job security, other savings, how soon you need the money). The risk used is the lower of the two.")
+        choice("reinvest_dividends", "Dividends", {True: "Reinvest", False: "Pay out to me"},
+               help="Reinvested unless you choose otherwise. Paying them out doesn't change the mix; projections "
+                    "then assume that income leaves the account.")
+    held = profile.get("outside_assets", {})
+    with st.expander("What you own outside this account (and other debts)", expanded=bool(held)):
+        cols = st.columns(2)
+        for i, (kind, (label, *_rest)) in enumerate(personal.OUTSIDE_KINDS.items()):
+            with cols[i % 2]:
+                k = persist.wkey(f"set-outside-{kind}")
+                st.number_input(label, min_value=0, step=1000, value=int(held[kind]) if kind in held else None,
+                                placeholder="Dollars", key=k, on_change=save_outside, args=(kind, k))
+        if profile.error("outside_assets"):
+            st.error(profile.error("outside_assets"))
 
 ui.divider()
 

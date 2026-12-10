@@ -101,3 +101,65 @@ def test_example_button_survives_openai_being_down(monkeypatch):
     assert not at.exception, at.exception
     page = " ".join(str(getattr(e, "body", "")) for e in at.get("html"))
     assert "What changed since the last portfolio" in page and "Why this portfolio" in page
+
+
+def test_unfinished_tool_calls_are_dropped_before_calling_openai():
+    from services.assistant import complete_history, for_api
+
+    call = {"id": "c1", "type": "function", "function": {"name": "get_portfolio", "arguments": "{}"}}
+    done = [{"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "c1", "content": "{}"}]
+    history = [{"role": "user", "content": "hi"}, *done, {"role": "assistant", "content": "ok"},
+               {"role": "user", "content": "and now?"},
+               {"role": "assistant", "content": None, "tool_calls": [{**call, "id": "c2"}]},  # cut off: no result
+               {"role": "tool", "tool_call_id": "zz", "content": "{}"}]  # a result with no call
+    assert complete_history(history) == history[:5]
+    assert all("attachments" not in m for m in for_api(history))
+
+
+def test_a_cut_off_turn_is_finished_on_the_next_run(monkeypatch):
+    """A rerun stopped the example's turn midway (a dangling tool call, no reply): the next run finishes it."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    at = AppTest.from_file(str(ROOT / "app" / "Home.py"), default_timeout=300)
+    at.session_state["assistant_messages"] = [
+        {"role": "assistant", "content": "Hi"}, {"role": "user", "content": demo.SCRIPT[0]},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "set_client_info", "arguments": "{}"}}]}]
+    at.session_state["assistant_pending"] = {"start": 1, "scripted": 0, "attempts": 0}
+    at.run()
+    at.switch_page("views/assistant.py").run()
+    assert not at.exception, at.exception
+    messages = at.session_state["assistant_messages"]
+    assert [m["role"] for m in messages] == ["assistant", "user", "assistant"]
+    assert messages[-1]["content"].startswith("Here's your portfolio:")
+    assert "assistant_pending" not in at.session_state
+
+
+def test_the_capital_market_line_works_as_in_the_textbook(market):
+    """Two-fund separation: the risky frontier never rises above the CML and touches it at the tangency;
+    after the kids the client holds tangency + T-bills (on the CML, y = y*); before, y* > 1 would need
+    borrowing, so the portfolio sits beyond the tangency on the frontier with a lower Sharpe ratio."""
+    import numpy as np
+
+    from models.frontier import complete_portfolio, efficient_frontier, estimates, risk_return, risky, tangency
+
+    universe, returns = market
+    rf = 0.04
+    for steps, beyond in ((1, True), (2, False)):
+        intake = new_intake("individual")
+        for s in range(steps):
+            set_values(intake, demo.CANON[s])
+        spec = profile_to_spec(to_profile(intake, universe))
+        est = estimates(returns, universe, spec, rf)
+        frontier = efficient_frontier(risky(est), spec)
+        tan = tangency(frontier, rf)
+        cml = rf + tan["sharpe"] * frontier["volatility"]
+        assert (frontier["expected_return"] <= cml + 1e-9).all()  # nothing beats the CML
+        point = risk_return(build_portfolio(returns, universe, spec).weights, est)
+        c = complete_portfolio(point, tan, rf, spec.risk_aversion)
+        assert c["beyond"] == beyond and (c["y_star"] > 1) == beyond
+        assert c["sharpe"] <= c["tangency_sharpe"] + 1e-9  # no portfolio beats the tangency's Sharpe ratio
+        if not beyond:
+            assert c["on_cml"] and c["y"] == pytest.approx(c["y_star"], abs=0.03)
+    assert not np.isnan(tan["volatility"])

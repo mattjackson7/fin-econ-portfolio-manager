@@ -156,7 +156,7 @@ def reset() -> None:
     in the browser (the next save writes an empty setup)."""
     widgets = [k for k in st.session_state if isinstance(k, str) and k.startswith(("set-", "words-", "scenario-", "opt-"))]
     for k in (INTAKE, MESSAGES, *PREF_KEYS, "client_intake_errors", "assistant_reply_audio",
-              "trail_seen", "trail_previous", "demo_step", *widgets):
+              "trail_seen", "trail_previous", "assistant_pending", "assistant_pending_audio", *widgets):
         st.session_state.pop(k, None)
     # Widgets keep their last value in the browser; new keys make them start empty.
     st.session_state["widget_generation"] = st.session_state.get("widget_generation", 0) + 1

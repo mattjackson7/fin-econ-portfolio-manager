@@ -18,7 +18,7 @@ import pandas as pd
 from models.macro import load_macro
 
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS3MO"
-TIMEOUT_SECONDS = 8
+TIMEOUT_SECONDS = 20  # FRED often takes ~8s; the answer is cached for a day (app/services/model_source.py)
 
 
 @dataclass(frozen=True)

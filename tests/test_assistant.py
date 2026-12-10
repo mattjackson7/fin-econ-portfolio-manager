@@ -58,7 +58,7 @@ def test_answers_are_recorded_through_the_intake(session):
     assert text == "Thanks! What are you saving for?"
     assert session["intake"]["age"] == 32 and session["intake"]["investable_assets"] == 120000
     result = json.loads(messages[2]["content"])  # user, assistant tool call, tool result, assistant
-    assert result["errors"] == [] and result["ask_all_of_these"][0]["variable"] == "goals"
+    assert result["errors"] == [] and result["ask_all_of_these"] == [] and result["portfolio_ready"]
     assert client.sent[0]["messages"][0]["role"] == "system" and len(client.sent[0]["tools"]) == 11
 
 
@@ -70,12 +70,11 @@ def test_invalid_answers_come_back_as_errors(session):
 def test_status_reports_the_risk_estimate(session, monkeypatch):
     monkeypatch.setattr(profile, "risk_status", lambda: __import__("models.risk").risk.describe(session["intake"]))
     status = assistant.call_tool("get_intake_status", {}, None)
-    assert status["risk_status"]["more_evidence_needed"] == 2
     assert "target_return" in status["risk_status"]["any_of_these_kinds_counts"]
     assistant.call_tool("set_client_info", {"updates": {"max_loss": 0.2, "certainty_equivalent": 0.03}}, None)
     status = assistant.call_tool("get_intake_status", {}, None)
-    assert status["risk_status"]["settled"] and status["risk_status"]["estimate_tolerance_1_to_10"] is not None
-    assert not status["portfolio_ready"]  # still needs age, savings and goals
+    assert status["risk_status"]["estimate_tolerance_1_to_10"] is not None
+    assert not status["portfolio_ready"]  # still needs the age and the amount
 
 
 def test_what_if_needs_a_complete_profile(session):
@@ -133,10 +132,17 @@ def test_quotes_and_spaces_around_keys_are_ignored(monkeypatch, tmp_path):
 def test_everything_still_needed_is_asked_for_at_once(session):
     status = assistant.call_tool("get_intake_status", {}, None)
     asked = [q["variable"] for q in status["ask_all_of_these"]]
-    assert asked[:3] == ["age", "investable_assets", "goals"]
-    assert {"annual_savings", "savings_until_age"} <= set(asked)
-    assert len([a for a in asked if a in ("max_loss", "stock_share", "self_rating")]) == 3  # settles risk in one go
+    assert asked[:3] == ["age", "investable_assets", "goals"]  # one message asks for what shapes the plan most
+    assert {"annual_savings", "max_loss", "stock_share", "self_rating"} <= set(asked)
     assert "checklist" in status["instruction"] and "no ESG preference" in status["assumed_defaults"]
+
+
+def test_two_answers_are_enough_and_the_rest_is_assumed_out_loud(session):
+    out = assistant.call_tool("set_client_info", {"updates": {"age": 30, "investable_assets": 50000,
+                                                              "annual_savings": 5000}}, None)
+    assert out["portfolio_ready"] and out["ask_all_of_these"] == [] and "get_portfolio" in out["instruction"]
+    said = " ".join(out["assumed_defaults"])
+    assert "average risk tolerance" in said and "retirement at 65" in said and "until 65" in said
 
 
 def test_answering_the_checklist_makes_the_portfolio_ready(session):

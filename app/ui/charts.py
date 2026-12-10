@@ -81,43 +81,79 @@ _POINTS = {
 }
 
 
+def _split_words(f: EfficientFrontier) -> str | None:
+    """The optimized portfolio against the CML, in a few words for its label (None if nothing to add)."""
+    c = f.placement
+    if c is None:
+        return None
+    if c.beyond:
+        return "beyond tangency, no borrowing"
+    if c.on_cml:
+        return f"= {c.y:.0%} tangency + {1 - c.y:.0%} T-bills"
+    return None
+
+
 def frontier(f: EfficientFrontier, compact: bool = False) -> go.Figure:
-    """Expected return against volatility. The frontier; every eligible fund as a faint dot; the
-    risk-free rate; the capital market line from it through the tangency portfolio; and the
-    minimum-variance, tangency, current and optimized portfolios, with an arrow from current to
-    optimized. compact (the Home card) keeps only the frontier, the line and the two portfolios."""
-    fig = go.Figure(layout=_layout(hovermode="closest", showlegend=not compact,
-                                   legend=_legend(), margin=dict(l=0, r=16, t=8 if compact else 36, b=0)))
+    """The textbook picture, every line and point labelled on the chart (no legend): the efficient frontier
+    of risky assets; each eligible fund as a faint dot; the risk-free rate (T-bills); the capital market
+    line from it through the tangency portfolio (solid where it can be held: tangency plus T-bills; dashed
+    beyond, where it needs borrowing); and the minimum-variance, tangency, current and optimized portfolios,
+    the optimized one labelled with its tangency/T-bill split when it sits on the CML. compact (the Home card)
+    keeps the frontier, the CML and the current and optimized portfolios, without labels."""
+    fig = go.Figure(layout=_layout(hovermode="closest", showlegend=False, margin=dict(l=0, r=16, t=8, b=0)))
     vol, ret = np.array(f.volatility), np.array(f.expected_return)
     marks = [p for p in (f.current, f.optimal, f.tangency, f.min_variance) if p is not None]
-    x_max = max([vol.max()] + [p.volatility for p in marks]) * 1.18
+    x_max = max([vol.max()] + [p.volatility for p in marks]) * 1.22
     rf = f.risk_free_rate
     funds = [] if compact else [p for p in f.funds if p.volatility <= x_max]
-    hidden = [] if compact else sorted((p for p in f.funds if p.volatility > x_max), key=lambda p: -p.volatility)
     ys = list(ret) + [p.expected_return for p in marks] + [p.expected_return for p in funds] + ([rf] if rf is not None else [])
     y_lo, y_hi = min(ys), max(ys)
     pad = (y_hi - y_lo) * 0.08 or 0.01
+    top = y_hi + (pad if compact else 2.5 * pad)  # room above the lines for their labels
+    small, quiet = 11.5, COLOR["ink-3"]
+    cml = {"color": COLOR["ink-2"], "width": 1.5}
 
     if funds:
         fig.add_scatter(x=[p.volatility for p in funds], y=[p.expected_return for p in funds], mode="markers",
                         name="Funds", text=[p.ticker for p in funds],
                         marker=dict(size=7, color=COLOR["ink-4"], opacity=0.55, line=dict(width=1, color=COLOR["surface"])),
                         hovertemplate="<b>%{text}</b><br>Volatility %{x:.1%}<br>Expected return %{y:.1%}<extra></extra>")
+        far = max(funds, key=lambda p: p.volatility)
+        _label(fig, far.volatility, far.expected_return, "ETFs", xshift=-8, xanchor="right", yanchor="bottom",
+               yshift=4, size=small, color=quiet)
+    t = f.tangency
     if rf is not None:
-        fig.add_scatter(x=[0, x_max], y=[rf, rf], mode="lines", line=RISK_FREE_LINE, name="Risk-free rate",
-                        hoverinfo="skip")
-        _label(fig, x_max, rf, f"Risk-free {fmt.pct(rf)}", xanchor="right", yanchor="top", yshift=-3, size=11.5,
-               color=COLOR["ink-3"])
-        if f.tangency is not None and f.tangency.volatility > 0:
-            slope = (f.tangency.expected_return - rf) / f.tangency.volatility
-            x_end = min(x_max, (y_hi + pad - rf) / slope) if slope > 0 else x_max
-            fig.add_scatter(x=[0, x_end], y=[rf, rf + slope * x_end], mode="lines", line=REFERENCE_LINE,
-                            name="Capital market line", hoverinfo="skip")
+        if not compact:
+            fig.add_scatter(x=[0, x_max], y=[rf, rf], mode="lines", line=RISK_FREE_LINE, hoverinfo="skip")
+            _label(fig, x_max, rf, f"Risk-free (T-bills) {fmt.pct(rf)}", xanchor="right", yanchor="top", yshift=-3,
+                   size=small, color=quiet)
+        if t is not None and t.volatility > 0:
+            slope = (t.expected_return - rf) / t.volatility
+            x_end = min(x_max, (y_hi - rf) / slope) if slope > 0 else x_max
+            # From the risk-free rate to the tangency: T-bills plus the tangency portfolio (lending). Beyond: borrowing.
+            fig.add_scatter(x=[0, t.volatility], y=[rf, t.expected_return], mode="lines", line=cml,
+                            hovertemplate="Capital market line<br>Volatility %{x:.1%}<br>Expected return %{y:.1%}"
+                                          "<extra></extra>")
+            if x_end > t.volatility:
+                fig.add_scatter(x=[t.volatility, x_end], y=[t.expected_return, rf + slope * x_end], mode="lines",
+                                line={**cml, "dash": "6px,4px"}, opacity=0.6, hoverinfo="skip")
+            if not compact:
+                # Labels sit above the line and run to the left, where the line is lower, so they never cross it.
+                x_mid = t.volatility * 0.4
+                _label(fig, x_mid, rf + slope * x_mid, "Capital market line", xshift=-4, xanchor="right",
+                       yanchor="bottom", yshift=8, size=small, color=COLOR["ink-2"])
+                if x_end > t.volatility * 1.15:
+                    _label(fig, x_end, rf + slope * x_end, "CML beyond tangency: needs borrowing", xshift=-4,
+                           xanchor="right", yanchor="bottom", yshift=8, size=small, color=quiet)
     # A soft halo under the frontier carries the eye; the line itself stays 2.5px.
     fig.add_scatter(x=vol, y=ret, mode="lines", line=dict(color="rgba(23, 74, 51, 0.12)", width=10),
-                    hoverinfo="skip", showlegend=False)
-    fig.add_scatter(x=vol, y=ret, mode="lines", line=dict(color=COLOR["forest"], width=2.5), name="Efficient frontier",
-                    hovertemplate="Frontier<br>Volatility %{x:.1%}<br>Expected return %{y:.1%}<extra></extra>")
+                    hoverinfo="skip")
+    fig.add_scatter(x=vol, y=ret, mode="lines", line=dict(color=COLOR["forest"], width=2.5),
+                    hovertemplate="Efficient frontier (risky assets)<br>Volatility %{x:.1%}<br>Expected return %{y:.1%}"
+                                  "<extra></extra>")
+    if not compact:
+        _label(fig, vol[-1], ret[-1], "Efficient frontier<br>(risky assets)", xshift=10, xanchor="left", yanchor="top",
+               yshift=-8, color=COLOR["forest"])
 
     points = [("Min variance", f.min_variance), ("Tangency", f.tangency), ("Current", f.current),
               ("Optimized", f.optimal)]
@@ -131,34 +167,35 @@ def frontier(f: EfficientFrontier, compact: bool = False) -> go.Figure:
                         marker=_POINTS[name], cliponaxis=False,
                         hovertemplate=f"<b>{name}</b><br>Volatility %{{x:.1%}}<br>Expected return %{{y:.1%}}{sharpe}"
                                       "<extra></extra>")
-    # Direct labels: optimized and current face away from each other; tangency and min variance sit right.
     cur, opt = f.current, f.optimal
-    if cur and opt:
-        # The frontier rises to the right, so above-left and below-right of a point are clear of it.
-        upper, lower = (opt, cur) if opt.expected_return >= cur.expected_return else (cur, opt)
-        for point in (upper, lower):
-            name = "Optimized" if point is opt else "Current"
-            up = point is upper
-            _label(fig, point.volatility, point.expected_return, name, xshift=-10 if up else 10,
-                   xanchor="right" if up else "left", yanchor="bottom" if up else "top", yshift=6 if up else -6)
+    split = None if compact else _split_words(f)
+    opt_text = "Optimized" + (f"<br>{split}" if split else "")
+    if cur and opt and not compact:
         gap = np.hypot((opt.volatility - cur.volatility) / x_max, (opt.expected_return - cur.expected_return) / (y_hi - y_lo + pad))
-        if gap > 0.06:
-            fig.add_annotation(x=opt.volatility, y=opt.expected_return, ax=cur.volatility, ay=cur.expected_return,
-                               xref="x", yref="y", axref="x", ayref="y", showarrow=True, arrowhead=2, arrowsize=1,
-                               arrowwidth=1.5, arrowcolor=COLOR["ink-2"], standoff=9, startstandoff=9, text="")
+        if gap <= 0.03:  # too close to label apart: one label for both
+            _label(fig, opt.volatility, opt.expected_return, "Current ≈ " + opt_text[0].lower() + opt_text[1:],
+                   xshift=-12, xanchor="right", yanchor="bottom", yshift=6)
+        else:
+            # The lines rise to the right, so above-left and below-right of a point are clear of them.
+            upper, lower = (opt, cur) if opt.expected_return >= cur.expected_return else (cur, opt)
+            for point in (upper, lower):
+                up = point is upper
+                _label(fig, point.volatility, point.expected_return, opt_text if point is opt else "Current",
+                       xshift=-10 if up else 10, xanchor="right" if up else "left", yanchor="bottom" if up else "top",
+                       yshift=6 if up else -6)
+            if gap > 0.06:
+                fig.add_annotation(x=opt.volatility, y=opt.expected_return, ax=cur.volatility, ay=cur.expected_return,
+                                   xref="x", yref="y", axref="x", ayref="y", showarrow=True, arrowhead=2, arrowsize=1,
+                                   arrowwidth=1.5, arrowcolor=COLOR["ink-2"], standoff=9, startstandoff=9, text="")
     if not compact:
-        for name, point, shift in (("Tangency", f.tangency, 10), ("Min variance", f.min_variance, 10)):
+        for name, point in (("Tangency", f.tangency), ("Min variance", f.min_variance)):
             if point is not None and not (opt and abs(point.volatility - opt.volatility) < x_max * 0.02):
-                _label(fig, point.volatility, point.expected_return, name, xshift=shift, yanchor="top", yshift=-6,
-                       size=11.5, color=COLOR["ink-2"])
-        if hidden:
-            text = "Off the chart: " + ", ".join(f"{p.ticker} ({fmt.pct(p.volatility, 0)} volatility)" for p in hidden[:3])
-            fig.add_annotation(x=0.01, y=1, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False,
-                               text=text, font=dict(size=11, color=COLOR["ink-3"]))
-    fig.update_xaxes(tickformat=".0%", title_text="Volatility (expected, a year)", title_standoff=14, nticks=7,
+                _label(fig, point.volatility, point.expected_return, name, xshift=10, yanchor="top", yshift=-6,
+                       size=small, color=COLOR["ink-2"])
+    fig.update_xaxes(tickformat=".0%", title_text="Volatility (a year)", title_standoff=14, nticks=7,
                      range=[0, x_max], showgrid=True, gridcolor=COLOR["rule"])
     fig.update_yaxes(tickformat=".0%", title_text="Expected return (a year)", title_standoff=14, nticks=6,
-                     range=[min(0, y_lo - pad) if y_lo - pad < 0.005 else y_lo - pad, y_hi + pad])
+                     range=[min(0, y_lo - pad) if y_lo - pad < 0.005 else y_lo - pad, top])
     return fig
 
 

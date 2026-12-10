@@ -17,17 +17,15 @@ DESTINATIONS = (
     Destination("portfolio", "Portfolio", "views/portfolio.py"),
     Destination("optimize", "Optimize", "views/optimize.py"),
     Destination("scenarios", "Scenarios", "views/scenarios.py"),
-    Destination("research", "Research", "views/research.py"),
     Destination("trade", "Trade", "views/trade.py"),
-    Destination("goals", "Goals", "views/goals.py"),
-    Destination("settings", "Settings", "views/settings.py"),
+    Destination("settings", "My Profile", "views/settings.py"),
 )
 
 _BY_SLUG = {d.slug: d for d in DESTINATIONS}
 
 
 def page(slug: str) -> str:
-    """Takes a page slug ("research"); returns what st.page_link needs to link to it."""
+    """Takes a page slug ("scenarios"); returns what st.page_link needs to link to it."""
     return _BY_SLUG[slug].file
 
 

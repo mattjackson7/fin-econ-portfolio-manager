@@ -10,7 +10,7 @@ figure, chart and table shows an empty state saying what will appear there.
 | Folder | What it holds |
 | --- | --- |
 | `Home.py` | Entry point: page settings, theme, navigation. No page content. |
-| `views/` | One file per page: `home`, `assistant`, `portfolio`, `optimize`, `scenarios`, `research`, `trade`, `goals`, `settings`. |
+| `views/` | One file per page: `home`, `assistant`, `portfolio`, `optimize`, `scenarios`, `trade`, `goals`, `settings`. |
 | `services/` | Data handling. `contracts.py` defines every figure the pages draw; `source.py` is where pages get them; `model_source.py` computes them from `models/`; `profile.py` keeps the client's answers; `persist.py` saves them (and the chat) in the browser; `scenarios.py` holds the scenario chosen on Scenarios; `assistant.py` runs the chat. |
 | `ui/` | Presentation. `tokens.py` (colours, fonts), `styles.css`, `components.py` (every visual pattern), `charts.py` (Plotly figures), `format.py` (how numbers are written), `shell.py` (pages and sidebar). |
 | `static/` | Self-hosted fonts (Newsreader, Jost; OFL licence alongside) and the sidebar artwork. |
@@ -45,9 +45,9 @@ Frontier points are told apart by shape as well as fill (circle, ring, diamond, 
 
 ## The client's answers
 
-Settings and Goals save straight into an intake from `models/intake.py`, so validation and the
+My Profile (views/settings.py) saves straight into an intake from `models/intake.py`, so validation and the
 risk score are the model's. Answers are saved in the browser (localStorage, `services/persist.py`) and
-restored on the next visit; Settings → "Reset everything" clears them. Widget keys made with `persist.wkey()`
+restored on the next visit; My Profile → "Reset everything" clears them. Widget keys made with `persist.wkey()`
 start empty again after a reset. `services.profile.intake()`
 returns the intake for `to_profile` → `profile_to_spec` → `build_portfolio`.
 
@@ -58,4 +58,4 @@ returns the intake for `to_profile` → `profile_to_spec` → `build_portfolio`.
 
 ## Checks
 
-`python3 -m pytest tests/test_app.py` renders every page and checks that Settings writes to the intake. `tests/test_app_connected.py` renders every page with a complete client, and `tests/test_assistant.py` tests the chat's tools (including the scenario chart attachments) with a stand-in for OpenAI, and `tests/eval_assistant_live.py` checks the real assistant reaches a portfolio in two turns (needs a key; run it by name).
+`python3 -m pytest tests/test_app.py` renders every page and checks that My Profile writes to the intake. `tests/test_app_connected.py` renders every page with a complete client, and `tests/test_assistant.py` tests the chat's tools (including the scenario chart attachments) with a stand-in for OpenAI, and `tests/eval_assistant_live.py` checks the real assistant reaches a portfolio in two turns (needs a key; run it by name).

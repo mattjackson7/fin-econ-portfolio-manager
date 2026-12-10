@@ -31,19 +31,24 @@ def _start_point(n, max_weight, x0):
     return x / x.sum()
 
 
-def _solve(objective, n, max_weight, esg_scores, min_esg, jac=None, groups=None, x0=None):
+def _solve(objective, n, max_weight, esg_scores, min_esg, jac=None, groups=None, x0=None, risk_cap=None):
     """Minimize objective(w) subject to sum(w) = 1, 0 <= w <= max_weight, optionally
     esg_scores @ w >= min_esg, and group bounds (see _linear_constraints).
     jac, if given, is the gradient of objective (much faster with many funds).
     x0, if given, is a starting guess (warm start). It speeds things up; when several portfolios
-    are almost equally good it can also pick a slightly different one of them."""
+    are almost equally good it can also pick a slightly different one of them.
+    risk_cap, if given, is (covariance matrix, most variance allowed): w'Σw <= that variance."""
+    constraints = _linear_constraints(n, esg_scores, min_esg, groups)
+    if risk_cap is not None:
+        s, most = risk_cap
+        constraints.append({"type": "ineq", "fun": lambda w: most - w @ s @ w, "jac": lambda w: -2 * s @ w})
     result = minimize(
         objective,
         x0=_start_point(n, max_weight, x0),
         jac=jac,
         method="SLSQP",
         bounds=[(0.0, max_weight)] * n,
-        constraints=_linear_constraints(n, esg_scores, min_esg, groups),
+        constraints=constraints,
         options={"maxiter": 500, "ftol": 1e-10},
     )
     if not result.success:
@@ -72,6 +77,7 @@ def mean_variance(
     bucket_bounds: dict | None = None,
     hedge: pd.Series | None = None,
     x0: pd.Series | None = None,
+    max_variance: float | None = None,
 ) -> pd.Series:
     """Maximize mu'w - (risk_aversion / 2) (w - h)'Sigma(w - h). mu and cov must be annualized.
 
@@ -80,6 +86,7 @@ def mean_variance(
     liabilities (surplus risk). The same form with h = a benchmark is tracking error.
     buckets/bucket_bounds limit the share in each asset class, e.g. {"equity": (0, 0.6)}.
     x0: optional starting weights (e.g. last rebalance's) to speed up the solver.
+    max_variance: optional cap on the portfolio's variance w'Sigma w (a risk budget).
     """
     m, s = mu.values, cov.values
     h = np.zeros(len(m)) if hedge is None else hedge.reindex(mu.index).fillna(0.0).values
@@ -93,7 +100,8 @@ def mean_variance(
 
     start = None if x0 is None else x0.reindex(mu.index).fillna(0.0).values
     weights = _solve(objective, len(m), max_weight, esg_scores, min_esg, jac=gradient,
-                     groups=_groups(mu.index, buckets, bucket_bounds), x0=start)
+                     groups=_groups(mu.index, buckets, bucket_bounds), x0=start,
+                     risk_cap=None if max_variance is None else (s, max_variance))
     return pd.Series(weights, index=mu.index)
 
 

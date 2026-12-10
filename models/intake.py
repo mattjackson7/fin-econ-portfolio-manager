@@ -12,6 +12,9 @@ and the order to ask in. Everything else is built from it:
 
 A chatbot's only job is to call set_values with whatever the client has said, then ask about
 the first item from missing(). json_schema() describes the variables for a chatbot tool.
+
+Only the age and the amount to invest are required. Everything else has a stated default (see
+ASSUMED below), so a portfolio is built as soon as those two are known and never waits on detail.
 """
 from dataclasses import dataclass, field
 
@@ -29,6 +32,11 @@ BUCKET_NAMES = ("equity", "bonds", "real_assets", "crypto")
 # the top quarter of funds (80). Funds without a score count at the median (see portfolio.py).
 ESG_MIN_SCORE = {"none": None, "prefer": 75.0, "require": 80.0}
 INSTITUTION_TOLERANCE = {"low": 3.0, "medium": 5.5, "high": 8.0}  # committee risk level -> 1-10
+# Defaults for what the client didn't say, so a portfolio is never held up (each is stated in the trace):
+DEFAULT_TOLERANCE = 5.5  # no risk answers: the market's average risk aversion (spec.MIDPOINT_TOLERANCE)
+RETIREMENT_AGE = 65  # no goals: the money is for retirement at 65; savings stop then if no age is given
+MIN_HORIZON = 10  # ... but never less than this many years away
+DEFAULT_END_AGE = 90  # a regular income with no end age runs to 90
 
 
 # ---- The variables ----
@@ -55,9 +63,9 @@ FIELDS = [
           ("individual",), minimum=0),
     Field("goals", "goals", "What is this money for? For each goal: roughly how much, at what age, "
           "whether it is one payment or a regular income (and until what age), and whether it is a "
-          "must-have or a nice-to-have.", ("individual",)),
-    # risk: kinds of evidence, each converted to risk aversion by a formula (models/risk.py). Any two
-    # kinds that agree settle it (a third if they disagree); risk.needed() suggests which to ask for.
+          "must-have or a nice-to-have.", ("individual",), required=False),
+    # risk: kinds of evidence, each converted to risk aversion by a formula (models/risk.py). Any one
+    # counts; more are averaged. None at all = DEFAULT_TOLERANCE.
     Field("max_loss", "number", "In a really bad year (the kind that happens about 1 in 20), what is the "
           "largest fall in your savings you could live with without changing your plans? (a fraction, "
           "e.g. 0.18 for 18%)", ("individual",), required=False, minimum=0.02, maximum=0.8),
@@ -182,8 +190,7 @@ def _check_goals(v, age):
         if per_year not in (1, 12):
             raise ValueError(f"goal {i + 1} ({name}): per_year must be 1 (yearly/once) or 12 (monthly)")
         if per_year == 12 and end is None:
-            raise ValueError(f"goal {i + 1} ({name}): a monthly payment needs an end_age (e.g. 90 for retirement "
-                             "income); ask the client or suggest one to confirm")
+            end = max(DEFAULT_END_AGE, start + 1)  # a monthly income with no end runs to 90
         out.append({"name": str(name), "amount": float(amount), "start_age": start, "end_age": end,
                     "per_year": per_year, "essential": bool(g.get("essential", True))})
     return out
@@ -261,10 +268,6 @@ def _is_required(f: Field, intake: dict) -> bool:
     if f.required_if:
         other, value = f.required_if
         return intake.get(other) == value
-    if f.name == "savings_until_age":
-        return bool(intake.get("annual_savings"))
-    if f.name in risk.MEASURES:
-        return f.name in risk.needed(intake)
     return False
 
 
@@ -288,31 +291,49 @@ def missing(intake: dict, include_optional: bool = True) -> list[Field]:
     return required + (optional if include_optional else [])
 
 
-# Risk evidence to ask for together, most natural first. Three kinds always settle the estimate
-# (risk.settled), so asking for enough to reach three at once never needs a follow-up round.
-EASY_RISK_QUESTIONS = ("max_loss", "stock_share", "self_rating", "target_return", "certainty_equivalent")
-RISK_KINDS_TO_SETTLE = 3
-
-
 def questions_for_portfolio(intake: dict) -> list[Field]:
-    """Takes an intake; returns EVERY question still needed before a portfolio can be built, all at
-    once, so they can be asked in one message. Conditional items are resolved early: savings come
-    with the age they stop, and enough kinds of risk evidence to reach three (which always settles
-    it) are asked up front instead of one round at a time. Empty once a portfolio can be built."""
-    if intake["client_type"] != "individual":
-        return missing(intake, include_optional=False)
-    if is_complete(intake):
-        return []
-    out = [f for f in missing(intake, include_optional=False) if f.name not in risk.MEASURES]
+    """Takes an intake; returns the questions that must be answered before a portfolio can be built
+    (for individuals only the age and the amount), all at once. Empty once a portfolio can be built:
+    everything else falls back to a stated default (assumed())."""
+    return missing(intake, include_optional=False)
+
+
+# Asked for alongside the age and the amount (in the same one message) because they shape the plan most;
+# never required: each left out falls back to assumed(). Risk: three easy kinds, any of which counts.
+WORTH_ASKING = ("goals", "annual_savings", "savings_until_age", "max_loss", "stock_share", "self_rating")
+
+
+def worth_asking(intake: dict) -> list[Field]:
+    """Takes an individual's intake; returns the questions to ask in the same message as the required ones:
+    goals, savings and risk, while none of that kind has been answered. Skipping any is fine."""
+    out = []
+    if not intake.get("goals"):
+        out.append(FIELD["goals"])
     if intake.get("annual_savings") is None:
-        out += [FIELD["annual_savings"]]
-        if intake.get("savings_until_age") is None:
-            out += [FIELD["savings_until_age"]]
-    if not risk.settled(intake):
-        have = len(risk.measures(intake))
-        unanswered = [k for k in EASY_RISK_QUESTIONS if intake.get(k) is None]
-        out += [FIELD[k] for k in unanswered[: max(RISK_KINDS_TO_SETTLE - have, 1)]]
-    return list(dict.fromkeys(out))
+        out += [FIELD["annual_savings"], FIELD["savings_until_age"]]
+    if not risk.measures(intake):
+        out += [FIELD[k] for k in ("max_loss", "stock_share", "self_rating")]
+    return out
+
+
+def assumed(intake: dict) -> list[str]:
+    """Takes an individual's intake; returns, in words, each default standing in for something the
+    client didn't say and that changes the portfolio (so it can be stated and corrected)."""
+    out = []
+    if not risk.measures(intake):
+        out.append(f"an average risk tolerance ({DEFAULT_TOLERANCE:g} of 10), since you didn't describe your feel for risk")
+    if not intake.get("goals"):
+        out.append(f"the money is for retirement at {RETIREMENT_AGE}, since no goals were given")
+    if intake.get("annual_savings") and intake.get("savings_until_age") is None:
+        out.append(f"you keep adding savings until {_savings_stop(intake)}")
+    return out
+
+
+def _savings_stop(intake: dict) -> int:
+    """The age savings stop when the client didn't say: when a regular income goal starts, else 65."""
+    age = intake.get("age") or 0
+    incomes = [g["start_age"] for g in intake.get("goals") or [] if g.get("end_age")]
+    return int(max(min(incomes) if incomes else RETIREMENT_AGE, age))
 
 
 # Optional details that tailor the plan, offered once in the same message as the required questions
@@ -392,16 +413,18 @@ def to_profile(intake: dict, universe, name: str = "Client"):
 
     if intake["client_type"] == "individual":
         age = intake["age"]
-        goals = _goals(intake["goals"])
+        goals = _goals(intake.get("goals"))
         emergency = _value(intake, "emergency_fund")
         if emergency:
             goals.append(Goal("Emergency reserve", emergency, start=age + 1))
         goals += _personal_goals(intake)
+        tolerance = risk.tolerance(intake)
         return IndividualProfile(
             name, age=age, wealth=intake["investable_assets"],
-            risk_tolerance=risk.tolerance(intake), goals=goals,
+            risk_tolerance=DEFAULT_TOLERANCE if tolerance is None else tolerance, goals=goals,
+            horizon_years=None if goals else max(RETIREMENT_AGE - age, MIN_HORIZON),
             annual_savings=_value(intake, "annual_savings"),
-            savings_until_age=intake.get("savings_until_age") or age,
+            savings_until_age=intake.get("savings_until_age") or _savings_stop(intake),
             min_esg_score=esg, excluded_tickers=excluded, equity_limit=intake.get("equity_limit"),
             account_type=intake.get("account_type"), annual_income=intake.get("annual_income"),
             contribution_room=intake.get("contribution_room"), dependents=intake.get("dependents"),
@@ -492,6 +515,5 @@ def summary(intake: dict) -> list[str]:
             shown = v
         lines.append(f"{f.name}: {shown}")
     if intake["client_type"] == "individual" and risk.measures(intake):
-        lines.append(f"risk tolerance (estimated): {risk.tolerance(intake):.1f}/10"
-                     + ("" if risk.settled(intake) else " (more answers needed)"))
+        lines.append(f"risk tolerance (estimated): {risk.tolerance(intake):.1f}/10")
     return lines

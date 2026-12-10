@@ -1,21 +1,20 @@
-"""Settings: the investor's profile, risk tolerance and portfolio constraints.
+"""My Profile: the investor's details, goals, risk tolerance and portfolio constraints.
 
 Every field is a variable from models/intake.py and is saved through it as soon as it changes,
 so the limits, choices and validation are the model's own.
 """
+from html import escape
+
 import streamlit as st
 
 from models import personal
 from models.intake import account_check
 from services import persist, profile
+from services.source import get_source
 from ui import components as ui
 from ui import format as fmt
 
-NEEDED = {"age": "your age", "investable_assets": "investable assets", "goals": "at least one goal",
-          "max_loss": "the largest loss you could accept", "certainty_equivalent": "the 50/50 bet question",
-          "max_loss_dollars": "another risk answer", "target_return": "another risk answer",
-          "stock_share": "another risk answer", "self_rating": "another risk answer",
-          "target_volatility": "another risk answer"}
+NEEDED = {"age": "your age", "investable_assets": "the amount to invest"}
 
 
 def save(name: str, key: str) -> None:
@@ -73,22 +72,58 @@ def save_outside(kind: str, key: str) -> None:
     profile.update({"outside_assets": held or None})
 
 
+@st.dialog("Add a goal")
+def add_goal():
+    """A form for one goal, in the intake's terms (amount in today's dollars, timing by age)."""
+    name = st.text_input("Name", placeholder="Retirement, a home, education")
+    kind = st.segmented_control("Kind", ["One payment", "Regular income"], default="One payment",
+                                required=True, key="words-goal-kind")
+    income = kind == "Regular income"
+    age = profile.get("age")
+    first, second = st.columns(2)
+    with first:
+        amount = st.number_input("Amount per payment" if income else "Amount", min_value=0, step=1000,
+                                 value=None, placeholder="Today's dollars")
+    with second:
+        start = st.number_input("From age" if income else "At age", min_value=age or 18, max_value=110,
+                                step=1, value=None, placeholder="Age")
+    end, per_year = None, 1
+    if income:
+        first, second = st.columns(2)
+        with first:
+            end = st.number_input("Until age", min_value=(start or age or 18) + 1, max_value=120, step=1,
+                                  value=None, placeholder="Age")
+        with second:
+            per_year = 12 if st.segmented_control("Paid", ["Yearly", "Monthly"], default="Yearly", required=True,
+                                                  key="words-goal-freq") == "Monthly" else 1
+    essential = st.toggle("Must-have", value=True, help="Must-have goals are protected first; "
+                          "nice-to-have goals can take more risk.")
+    ui.gap(4)
+    if st.button("Add goal", type="primary", width="stretch"):
+        errors = profile.add_goal({"name": name.strip(), "amount": amount or 0, "start_age": start,
+                                   "end_age": end if income else None, "per_year": per_year,
+                                   "essential": essential})
+        if errors:
+            st.error(errors[0].partition(": ")[2].capitalize())
+        else:
+            st.rerun()
+
+
 def section(title: str, intro: str):
     """A settings section: title and intro on the left, fields on the right."""
     side, body = st.columns([1, 2.1], gap="large")
     with side:
-        st.html(f'<div class="settings-head"><h2>{title}</h2><p>{intro}</p></div>')
+        st.html(f'<div class="settings-head"><h2>{title}</h2>{f"<p>{intro}</p>" if intro else ""}</div>')
     return body
 
 
-ui.page_header("Settings", "Your answers shape every portfolio the manager builds. "
-                           "They are saved in this browser, so they're still here when you come back.")
+ui.page_header("My Profile")
 missing = list(dict.fromkeys(NEEDED[m] for m in profile.missing_required() if m in NEEDED))
 ui.note("Still needed before a portfolio can be built: " + ", ".join(missing) + "." if missing
-        else "Your profile has everything needed to build a portfolio.")
+        else "Enough to build your portfolio. Anything left blank uses a stated default.")
 ui.gap(16)
 
-with section("About you", "Who the portfolio is for and what you can invest."):
+with section("About you", ""):
     a, b = st.columns(2)
     with a:
         number("age", "Age", placeholder="Years")
@@ -100,8 +135,32 @@ with section("About you", "Who the portfolio is for and what you can invest."):
 
 ui.divider()
 
-with section("Risk tolerance", "Two answers, each a direct measure of your risk aversion. "
-                               "A third is asked only if they disagree."):
+with section("Goals", "What the money is for."):
+    goals = profile.goals()
+    outlook = {o.name: o for o in get_source().goal_outlook(profile.intake())}
+    if not goals:
+        ui.note("None yet: the money is assumed to be for retirement at 65.")
+    for i, g in enumerate(goals):
+        when = (f"{fmt.money(g['amount'])}{' a month' if g['per_year'] == 12 else ' a year'} "
+                f"from {g['start_age']:.0f} to {g['end_age']:.0f}" if g["end_age"]
+                else f"{fmt.money(g['amount'])} at age {g['start_age']:.0f}")
+        chance = outlook.get(g["name"])
+        with st.container(key=f"goal-row-{i}"):
+            text, remove = st.columns([4, 1], vertical_alignment="top")
+            with text:
+                st.html(f'<div class="goal"><div class="goal-name">{escape(g["name"])}</div>'
+                        f'<div class="goal-when">{escape(when)}{"" if g["essential"] else " · nice-to-have"}</div>'
+                        + (f'<div class="goal-odds">{fmt.pct(chance.probability, 0)} on track</div>' if chance else "")
+                        + "</div>")
+            with remove, st.container(horizontal=True, horizontal_alignment="right"):
+                st.button("Remove", key=f"remove-goal-{i}", type="tertiary", on_click=profile.remove_goal, args=(i,),
+                          help=f"Remove {g['name']}")
+    if st.button("Add a goal", key="add-goal", type="secondary", icon=":material/add:"):
+        add_goal()
+
+ui.divider()
+
+with section("Risk tolerance", "Willingness to take risk."):
     a, b = st.columns(2)
     with a:
         percent("max_loss", "Largest loss in a bad year (%)",
@@ -110,9 +169,7 @@ with section("Risk tolerance", "Two answers, each a direct measure of your risk 
         percent("certainty_equivalent", "Sure gain instead of the bet (%)",
                 "A 50/50 bet: your savings rise 30% or fall 15%. The guaranteed gain you would take instead "
                 "(negative if you would pay to avoid the bet).")
-    status = profile.risk_status()
-    with st.expander("Other ways to describe your risk tolerance (any of these count)",
-                     expanded=status["answers_disagree"]):
+    with st.expander("Other ways to describe your risk tolerance (any of these count)"):
         c, d = st.columns(2)
         with c:
             percent("target_return", "Return you're hoping for, per year (%)", "Higher hoped-for returns need more risk.")
@@ -122,18 +179,13 @@ with section("Risk tolerance", "Two answers, each a direct measure of your risk 
             number("max_loss_dollars", "Largest loss in a bad year, in dollars", step=1000, placeholder="Dollars")
     tolerance = profile.risk_tolerance()
     with ui.card("tolerance"):
-        if tolerance is not None:
-            note = f"{tolerance:.1f} of 10"
-        elif status["answers_disagree"]:
-            note = "Your answers disagree: one more answer needed"
-        else:
-            note = f"{len(status['implied_tolerance_1_to_10'])} of 2 answers"
+        note = f"{tolerance:.1f} of 10" if tolerance is not None else "Not given: average (5.5) assumed"
         ui.label("Your risk tolerance", note)
         ui.meter(tolerance)
 
 ui.divider()
 
-with section("Constraints", "Limits the optimizer must respect, whatever the expected return."):
+with section("Constraints", "Hard limits on the optimizer."):
     st.segmented_control("ESG ratings", profile.ESG_CHOICES, format_func=profile.ESG_LABELS.get,
                          default=profile.get("esg_preference", "none"), required=True, key=persist.wkey("words-esg"),
                          on_change=save, args=("esg_preference", persist.wkey("words-esg")))
@@ -151,8 +203,7 @@ with section("Constraints", "Limits the optimizer must respect, whatever the exp
 ui.divider()
 
 
-with section("Personal details", "All optional. Each one tailors the plan a little; leave any blank and the "
-                                 "portfolio is built exactly as it would be without it."):
+with section("Personal details", "Optional."):
     a, b = st.columns(2)
     with a:
         st.selectbox("Account type", tuple(personal.ACCOUNT_TYPES), format_func=lambda k: personal.ACCOUNT_TYPES[k][0].upper()
@@ -212,6 +263,6 @@ def confirm_reset():
             st.rerun()
 
 
-with section("Your data", "Saved in this browser only. Start again from a blank profile at any time."):
+with section("Your data", "Saved in this browser only."):
     if st.button("Reset everything", key="reset-all", type="secondary", icon=":material/restart_alt:"):
         confirm_reset()

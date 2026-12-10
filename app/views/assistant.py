@@ -8,7 +8,7 @@ import requests
 import streamlit as st
 
 from models.risk_measures import HORIZONS as RISK_HORIZONS
-from services import assistant, voice
+from services import assistant, demo, profile, voice
 from services import scenarios as scenario_state
 from services.source import get_source
 from ui import charts
@@ -18,6 +18,8 @@ from ui.shell import page
 
 _HISTORY = "assistant_messages"
 _AUDIO = "assistant_reply_audio"
+_SCRIPTED = "demo_pending"  # set by the "Try an example" button: which script line to send (services/demo.py)
+TIMEOUT_SECONDS = 40  # per OpenAI request; one retry. A stuck request must never freeze the page.
 GREETING = ("Hi, I'm the Stratos assistant. To build your portfolio, tell me in one message, in your own words:\n\n"
             "1. Your age, and how much you have to invest today\n"
             "2. What the money is for: each goal, roughly how much and when (a home at 35, $4,000 a month "
@@ -78,6 +80,9 @@ def attachments(m: dict, i: int) -> None:
                 if st.button("Open in Scenarios", key=f"{k}-open", type="tertiary", icon=":material/arrow_forward:"):
                     scenario_state.open_in_tab(state)
                     st.switch_page(page("scenarios"))
+        elif a.get("kind") == "portfolio":
+            if st.button("See how it was built", key=f"{k}-why", type="tertiary", icon=":material/arrow_forward:"):
+                st.switch_page(page("portfolio"))
         elif a.get("kind") == "risk" and a.get("horizon") in RISK_HORIZONS:
             r = source.risk_measures(float(a.get("confidence", 0.95)), RISK_HORIZONS[a["horizon"]])
             if r is None:
@@ -102,14 +107,17 @@ if audio := st.session_state.pop(_AUDIO, None):  # the last reply, spoken (playe
 
 import openai  # noqa: E402  (only needed once a key is set)
 
-client = openai.OpenAI(api_key=key)
+client = openai.OpenAI(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=1)
 # One input for typing and speaking: the microphone sits inside the text box. (A separate
 # st.audio_input widget remounts after every reply and tries to replay a recording the browser
 # has already discarded, which showed "An error has occurred, please try again".)
 submitted = st.chat_input("Tell the assistant about your goals, or ask about your portfolio",
                           accept_audio=True, audio_sample_rate=16000, key="assistant-input")
-prompt = None
-if submitted is not None:
+prompt, scripted = None, st.session_state.pop(_SCRIPTED, None)
+if scripted is not None:  # the example button: the next line of the demo client's script
+    prompt = demo.SCRIPT[scripted]
+    demo.prepare(scripted)
+elif submitted is not None:
     prompt = (submitted.text or "").strip() or None
     recording = submitted.audio
     if prompt is None and recording is not None:
@@ -132,12 +140,15 @@ if submitted is not None:
                 st.warning("I didn't catch that. Try again, a little closer to the microphone.")
 
 if prompt:
+    start = len(messages)
     messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
     with st.chat_message("assistant"), st.spinner("Thinking..."):
+        failed = True
         try:
             reply = assistant.run_turn(client, assistant.model_name(st.secrets), messages, source)
+            failed = False
         except openai.AuthenticationError:
             reply = "The OpenAI API key was rejected. Check the OPENAI_API_KEY secret."
         except openai.NotFoundError:
@@ -149,13 +160,18 @@ if prompt:
             reply = "Couldn't reach OpenAI. Check the internet connection and try again."
         except openai.APIStatusError as e:
             reply = f"OpenAI returned an error ({e.status_code}). Try again."
+        except Exception as e:  # never show a traceback mid-conversation
+            reply = f"Something went wrong on my side ({type(e).__name__}). Try that again."
         if messages[-1].get("content") != reply:  # errors are kept in the history too
             messages.append({"role": "assistant", "content": reply})
+        if scripted is not None and demo.ensure(scripted, messages, start, failed, source):
+            reply = messages[-1]["content"]  # the example always ends with its portfolio (services/demo.py)
         st.markdown(reply)
     if read_aloud and speech:
         with st.spinner("Speaking..."):
             try:
-                st.session_state[_AUDIO] = voice.speak(reply, **speech)
+                # The opening paragraph only: the summary, without a minute of narration.
+                st.session_state[_AUDIO] = voice.speak(reply.strip().split("\n\n")[0], **speech)
             except requests.RequestException as e:
                 detail = getattr(getattr(e, "response", None), "text", "") or str(e)
                 st.session_state[_HISTORY].append(
@@ -172,5 +188,10 @@ def terms():
 
 
 with st.container(horizontal=True, horizontal_alignment="right", key="terms-row"):
+    step = demo.next_step(profile.intake())
+    if step is not None:  # sends the demo client's next line as a typed message (services/demo.py)
+        st.button("Try an example", type="tertiary", key="assistant-example",
+                  on_click=lambda: st.session_state.__setitem__(_SCRIPTED, step),
+                  help="Sends an example client's message, as if typed.")
     if st.button("Terms", type="tertiary", key="assistant-terms"):
         terms()

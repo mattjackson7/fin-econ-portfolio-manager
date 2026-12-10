@@ -229,6 +229,42 @@ class Assessment:
 
 # ---- Risk ----
 @dataclass(frozen=True)
+class DecisionStep:
+    """One decision in the chain from the client's answers to the portfolio (models/spec.py trace)."""
+
+    key: str  # stable id, e.g. "capacity", so two builds can be compared step by step
+    step: str  # title
+    value: str  # the result, in a few words ("6.8 of 10")
+    detail: str  # why, in a sentence or two
+    formula: str | None = None
+
+
+@dataclass(frozen=True)
+class DecisionChange:
+    """A decision whose result changed since the previously shown portfolio."""
+
+    step: str
+    before: str | None  # None: a new step (e.g. dependents were just added)
+    after: str | None  # None: the step no longer applies
+    detail: str = ""  # why, now
+    key: str = ""  # the step's stable id (DecisionStep.key)
+
+
+@dataclass(frozen=True)
+class DecisionTrail:
+    """Why the target portfolio is what it is: the decisions in order, the resulting mix (expected:
+    the model's target, not the drifted holdings), and what changed since the last portfolio shown."""
+
+    steps: tuple[DecisionStep, ...]
+    mix: tuple[Slice, ...]  # target weight per asset class
+    top: tuple[tuple[str, str, float], ...]  # (ticker, name, target weight), largest first
+    unused: tuple[str, ...] = ()  # answers that don't change the mix, and why
+    changes: tuple[DecisionChange, ...] = ()
+    mix_before: tuple[Slice, ...] | None = None  # the previous portfolio's mix, if there was one
+    basis: ClassVar[Basis] = Basis.EXPECTED
+
+
+@dataclass(frozen=True)
 class TailRisk:
     """Value at risk and expected shortfall (CVaR) of one portfolio, as positive loss fractions."""
 

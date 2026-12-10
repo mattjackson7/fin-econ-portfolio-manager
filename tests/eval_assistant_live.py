@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "app"))
 
 from models import intake as model  # noqa: E402
 from models import risk  # noqa: E402
-from services import assistant, profile  # noqa: E402
+from services import assistant, demo, profile  # noqa: E402
 
 KEY = assistant.api_key()
 pytestmark = pytest.mark.skipif(not KEY, reason="needs OPENAI_API_KEY")
@@ -58,3 +58,27 @@ def test_a_new_client_gets_a_portfolio_within_two_turns(session):
     assert model.is_complete(session["intake"]), json.dumps(session["intake"], default=str)
     assert "get_portfolio" in tools_called(messages, start), f"No portfolio in turn two:\n{second}"
     assert "one more thing" not in second.lower()
+
+
+@pytest.mark.parametrize("attempt", range(5))
+def test_the_demo_script_records_the_demo_client_every_time(session, attempt):
+    """The class demo, spoken live: script line 1 builds the demo client's portfolio in one turn, and line 2
+    (the kids) records the dependents and presents the change. Repeated to catch run-to-run differences."""
+    import openai
+
+    from services.model_source import ModelSource
+
+    import streamlit as st
+
+    from services.model_source import TRAIL_PREVIOUS, TRAIL_SEEN
+
+    for k in (TRAIL_SEEN, TRAIL_PREVIOUS):  # each attempt is a new client
+        st.session_state.pop(k, None)
+    client, name, source = openai.OpenAI(api_key=KEY), assistant.model_name(), ModelSource()
+    messages = [{"role": "assistant", "content": "Hi, I'm the Stratos assistant. Tell me about your goals."}]
+    for step, line in enumerate(demo.SCRIPT):
+        start = len(messages)
+        messages.append({"role": "user", "content": line})
+        reply = assistant.run_turn(client, name, messages, source)
+        assert demo.matches(session["intake"], step), json.dumps(session["intake"], default=str)
+        assert "get_portfolio" in tools_called(messages, start), f"No portfolio after line {step + 1}:\n{reply}"

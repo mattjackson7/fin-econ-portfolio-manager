@@ -30,7 +30,7 @@ from models.frontier import efficient_frontier, estimates, fund_points, min_vari
 from models.intake import is_complete, to_profile
 from models.macro import estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios
 from models.metrics import performance_summary
-from models.portfolio import REFERENCE_MIX, build_portfolio, make_client_strategy, usable_spec
+from models.portfolio import REFERENCE_MIX, InfeasibleSpec, build_portfolio, make_client_strategy, usable_spec
 from models.projection import goal_probabilities, growth_projection, real_return, simulate
 from models.policy_rule import cash_rate_for_horizon
 from models.rates import market_risk_free
@@ -39,7 +39,7 @@ from models.universe import PRICES_FILE, load_universe
 from services import profile
 from services.source import RF_OVERRIDE
 from services.contracts import (
-    HORIZONS, PERIODS, Assessment, EfficientFrontier, Exposure, FactorImpact, FundImpact, FundPoint, FxExposure,
+    HORIZONS, PERIODS, Assessment, DecisionChange, DecisionStep, DecisionTrail, EfficientFrontier, Exposure, FactorImpact, FundImpact, FundPoint, FxExposure,
     FundDetail, GoalChange, GoalOutlook, GrowthProjection, Holding, Optimization, PerformanceHistory, PortfolioValue,
     ProposedTrade, RealizedStats, RiskFreeRate, RiskMeasures, RiskReturn, ScenarioOutcome, Slice, TailRisk,
 )
@@ -102,6 +102,8 @@ class ClientFigures:
     min_var: dict  # the least risky portfolio within the client's limits
     funds: pd.DataFrame  # each eligible fund's volatility and expected return
     plan: dict  # inputs for projections: wealth, goals, age, savings
+    trace: list  # why the target is what it is: the decision steps (models/spec.py, build_portfolio)
+    unused: list  # answers that don't change the mix, and why
 
 
 @st.cache_data(show_spinner="Running the portfolio model...", max_entries=20)
@@ -116,7 +118,9 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
 
     account = acc.simulate_account(returns, make_client_strategy(universe, spec), prof.wealth)
     window = returns.iloc[-WINDOW:]
-    result = build_portfolio(window, universe, spec, account.weights)
+    # No warm start: the target depends only on the answers and the data, so it is the same every time and
+    # matches what the assistant's what-ifs build (models/whatif.build_plan).
+    result = build_portfolio(window, universe, spec)
     est = estimates(window, universe, spec, risk_free)
     current_rr, target_rr = risk_return(account.weights, est), risk_return(result.weights, est)
     min_var = min_variance_point(est, spec)
@@ -144,7 +148,54 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
         plan={"wealth": prof.wealth, "goals": prof.goals, "age": prof.age, "savings": prof.annual_savings,
               "savings_years": savings_years, "long_run_cash_rate": cash,
               "long_run_expected_return": long_run_return, "payout_yield": payout},
+        trace=result.trace, unused=result.unused,
     )
+
+
+@st.cache_data(show_spinner=False, max_entries=20)
+def _problem(intake_json: str, risk_free: float) -> str | None:
+    """Takes the client's answers and the cash rate; builds their figures (cached in _client) and returns
+    None, or a plain-English reason no portfolio could be built, so pages explain instead of crashing."""
+    try:
+        _client(intake_json, risk_free)
+        return None
+    except InfeasibleSpec as e:
+        return (f"No portfolio meets all of these answers at once: {e} Loosen one of the limits on Settings "
+                "(ESG rating, investments to avoid, or the maximum in stocks).")
+    except ValueError as e:
+        return f"The model couldn't build a portfolio from these answers: {e}"
+
+
+# Session keys for "what changed": the last portfolio whose explanation was shown, and the one before it.
+TRAIL_SEEN, TRAIL_PREVIOUS = "trail_seen", "trail_previous"
+NOT_DIFFED = {"optimizer"}  # its result is the mix, which is compared on its own
+
+
+def _mix(weights: pd.Series) -> dict:
+    """Takes weights by ticker; returns {asset class: share}."""
+    u = _market()["universe"]
+    return {k: float(v) for k, v in weights.groupby(u.loc[weights.index, "bucket"]).sum().items()}
+
+
+def _slices(mix: dict) -> tuple:
+    order = ("equity", "bonds", "real_assets", "crypto")
+    return tuple(Slice(label=b, weight=mix.get(b, 0.0)) for b in order if mix.get(b, 0.0) >= 0.005)
+
+
+def trail_changes(before: list, after: list) -> tuple:
+    """Takes two decision traces (lists of step dicts); returns a DecisionChange for each step whose
+    result differs, appeared or disappeared (the optimizer's step is left out: compare the mix instead)."""
+    old = {s["key"]: s for s in before if s["key"] not in NOT_DIFFED}
+    new = {s["key"]: s for s in after if s["key"] not in NOT_DIFFED}
+    out = []
+    for k, s in new.items():
+        if k not in old:
+            out.append(DecisionChange(step=s["step"], before=None, after=s["value"], detail=s["detail"], key=k))
+        elif old[k]["value"] != s["value"]:
+            out.append(DecisionChange(step=s["step"], before=old[k]["value"], after=s["value"], detail=s["detail"],
+                                       key=k))
+    out += [DecisionChange(step=s["step"], before=s["value"], after=None, key=k) for k, s in old.items() if k not in new]
+    return tuple(out)
 
 
 def _projection(p: dict, start_year: int) -> GrowthProjection:
@@ -244,7 +295,41 @@ class ModelSource:
 
     def _figures(self) -> ClientFigures | None:
         key = self._key()
-        return None if key is None else _client(key, _market_rate().rate)
+        if key is None or _problem(key, _market_rate().rate):
+            return None
+        return _client(key, _market_rate().rate)
+
+    def problem(self) -> str | None:
+        """Why no portfolio could be built from a complete set of answers (None if it was, or if the
+        answers aren't complete yet)."""
+        key = self._key()
+        return None if key is None else _problem(key, _market_rate().rate)
+
+    def decision_trail(self) -> DecisionTrail | None:
+        """Why the target portfolio is what it is. Also remembers it as the last portfolio explained, so
+        that after the client changes an answer the next call can say what changed and why."""
+        f = self._figures()
+        if f is None:
+            return None
+        key, mix = self._key(), _mix(f.target)
+        state = st.session_state
+        seen = state.get(TRAIL_SEEN)
+        if seen is None or seen["key"] != key:
+            if seen is not None:
+                state[TRAIL_PREVIOUS] = seen
+            state[TRAIL_SEEN] = {"key": key, "mix": mix, "trace": f.trace}
+        previous = state.get(TRAIL_PREVIOUS)
+        if previous is not None and previous["key"] == key:
+            previous = None
+        u = _market()["universe"]
+        return DecisionTrail(
+            steps=tuple(DecisionStep(**s) for s in f.trace),
+            mix=_slices(mix),
+            top=tuple((t, str(u.loc[t, "name"]), float(w)) for t, w in f.target.sort_values(ascending=False).items()),
+            unused=tuple(f.unused),
+            changes=trail_changes(previous["trace"], f.trace) if previous else (),
+            mix_before=_slices(previous["mix"]) if previous else None,
+        )
 
     def _key(self) -> str | None:
         answers = profile.intake()
@@ -267,7 +352,7 @@ class ModelSource:
     # ---- Risk, currency and scenarios ----
     def risk_measures(self, confidence: float, horizon_days: int) -> RiskMeasures | None:
         key = self._key()
-        if key is None:
+        if key is None or self._figures() is None:
             return None
         out = _risk(key, _market_rate().rate, confidence, horizon_days)
         h = out["current"][0]
@@ -278,7 +363,7 @@ class ModelSource:
 
     def fx_exposure(self, which: str = "current") -> FxExposure | None:
         key = self._key()
-        if key is None or _market()["factors"] is None:
+        if key is None or _market()["factors"] is None or self._figures() is None:
             return None
         e = _fx(key, _market_rate().rate, which)
         return FxExposure(currency_exposure=e["currency_exposure"], hedge_ratio=e["hedge_ratio"],
@@ -293,7 +378,7 @@ class ModelSource:
         """A shock (a preset key from models/shocks.PRESETS, or a custom shock) applied to a copy of the
         current or optimized portfolio. Returns None until the profile is complete."""
         key = self._key()
-        if key is None or _market()["shock_betas"] is None:
+        if key is None or _market()["shock_betas"] is None or self._figures() is None:
             return None
         return _scenario(key, _market_rate().rate, preset, json.dumps(shocks.clean_shock(shock), sort_keys=True),
                          bool(co_move), "optimized" if portfolio == "optimized" else "current")

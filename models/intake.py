@@ -409,6 +409,7 @@ def to_profile(intake: dict, universe, name: str = "Client"):
             short_term_withdrawals=intake.get("short_term_withdrawals"),
             short_term_amount=intake.get("short_term_amount"), risk_capacity=intake.get("risk_capacity"),
             reinvest_dividends=_value(intake, "reinvest_dividends"),
+            risk_evidence=risk.describe(intake)["implied_tolerance_1_to_10"],
         )
     kind = intake["institution_kind"]
     return InstitutionalProfile(

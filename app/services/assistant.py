@@ -38,6 +38,9 @@ from services import scenarios as scenario_state
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"  # repo root; ignored by git
 DEFAULT_MODEL = "gpt-4.1"  # override with OPENAI_MODEL (in .env, a secret or the environment)
 MAX_TOOL_ROUNDS = 8  # stop a turn if the model keeps calling tools
+# Sampling: the most likely reply every time, so the same words record the same answers (and so the same
+# portfolio). The seed makes OpenAI's remaining randomness repeatable where it supports it.
+TEMPERATURE, SEED = 0, 7
 API_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")  # all OpenAI accepts in a message
 ATTACHMENT = "_attachment"  # a tool result's chart, taken out before the result goes to the model
 
@@ -88,6 +91,14 @@ TOOLS AND NUMBERS:
 - get_intake_status: what's recorded and what's still needed. Call it at the start of a conversation and
   before saying anything is missing (the client may have filled things in on the Settings page).
 - set_client_info: record values. get_portfolio: their portfolio, explanation, goal chances, trades.
+- PRESENTING THE PORTFOLIO: open with one or two sentences: the target_mix (e.g. "85% stocks, 4% bonds and 11%
+  real assets across 17 funds") and the single biggest reason, taken from why (usually the risk_used step and what
+  decided it). Then, briefly, two or three more steps from why in plain words. Quote target_mix and target_holdings
+  for the portfolio: holdings are the demo account's positions today, which drift from the target between reviews.
+  End by mentioning that the Portfolio page shows every step (a button to it appears under your reply).
+- WHEN AN ANSWER CHANGED THE PORTFOLIO (what_changed is present): lead with the mix before and after, then name
+  each step that moved and why, e.g. "the $10,000 a year for your kids is now a must-have goal, so your goals are
+  71% funded instead of 88%, which lowers the risk you can afford; and two dependents lower it a little more".
 - what_if: any hypothetical or "how much / what age" question (see below). lookup_funds: facts about any
   fund (what it is, its category, cost, ESG score, whether the client holds it, why a fund isn't used).
 - get_performance: how their (demo) account has done, vs 60/40 (returns and statistics for both), and
@@ -376,14 +387,34 @@ def _status(errors: list | None = None) -> dict:
 def _portfolio(source) -> dict:
     if profile.missing_required():
         return {"error": "Information incomplete", "still_needed": profile.missing_required()}
+    problem = source.problem() if hasattr(source, "problem") else None
+    if problem:
+        return {"error": problem}
     a = source.assessment()
     opt = source.optimization(profile.intake())
+    trail = source.decision_trail() if hasattr(source, "decision_trail") else None
+    why = {}
+    if trail is not None:
+        why = {
+            "target_mix": {s.label: round(s.weight, 3) for s in trail.mix},
+            "target_holdings": {t: round(w, 3) for t, _, w in trail.top},
+            "why": [{"step": s.step, "result": s.value, "because": s.detail} for s in trail.steps],
+            "recorded_but_not_changing_the_mix": list(trail.unused),
+        }
+        if trail.changes:
+            why["what_changed"] = {
+                "mix_before": {s.label: round(s.weight, 3) for s in trail.mix_before or ()},
+                "mix_now": {s.label: round(s.weight, 3) for s in trail.mix},
+                "steps": [{"step": c.step, "before": c.before, "after": c.after, "because": c.detail}
+                          for c in trail.changes]}
+        why[ATTACHMENT] = {"kind": "portfolio"}
     return {
+        **why,
         "summary": a.headline if a else None,
         "explanation": list(opt.explanation) if opt else [],
         "expected_return": opt.optimized.expected_return if opt else None,
         "volatility": opt.optimized.volatility if opt else None,
-        "holdings": [{"ticker": h.ticker, "name": h.name, "weight": round(h.weight, 4), "value": round(h.value or 0),
+        "account_holdings_today": [{"ticker": h.ticker, "name": h.name, "weight": round(h.weight, 4), "value": round(h.value or 0),
                       "return_since_purchase": round(h.realized_return or 0, 4)} for h in source.holdings()],
         "goal_probabilities": {g.name: round(g.probability, 3) for g in source.goal_outlook(profile.intake())},
         "proposed_trades": [{"ticker": t.ticker, "from": round(t.current_weight, 4), "to": round(t.target_weight, 4),
@@ -391,6 +422,7 @@ def _portfolio(source) -> dict:
         "account_check": account_check(profile.intake()),
         "optional_extras_not_given": list(optional_extras(profile.intake())),
         "notes": ["Figures are model estimates and backtests (values in dollars, returns as fractions).",
+                  "target_mix and target_holdings are the portfolio the model chose; account_holdings_today have drifted from it since the last review.",
                   "The account is a demo: the client's money run by the manager since 2024, scaled to today's value."],
     }
 
@@ -546,7 +578,7 @@ def run_turn(client, model: str, messages: list[dict], source) -> str:
     for _ in range(MAX_TOOL_ROUNDS):
         response = client.chat.completions.create(
             model=model, messages=[{"role": "system", "content": SYSTEM_PROMPT}, *for_api(messages)],
-            tools=tool_definitions(),
+            tools=tool_definitions(), temperature=TEMPERATURE, seed=SEED,
         )
         msg = response.choices[0].message
         calls = msg.tool_calls or []

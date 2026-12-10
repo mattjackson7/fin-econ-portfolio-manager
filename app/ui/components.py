@@ -118,6 +118,31 @@ def allocation(slices: list[tuple[str, str, float]] | None, empty: str) -> None:
             f'style="background:conic-gradient({", ".join(stops)})"></span><ul class="legend">{items}</ul></div>')
 
 
+def steps(items: list[tuple[str, str, str, str | None]]) -> None:
+    """A numbered chain of decisions: (title, result, why, formula or None) for each step, in order.
+    The result is set large beside the title; the formula sits underneath in small type."""
+    rows = []
+    for i, (title, value, detail, formula) in enumerate(items, 1):
+        formula_html = f'<p class="trail-formula">{escape(formula)}</p>' if formula else ""
+        rows.append(f'<li class="trail-step"><span class="trail-n">{i}</span><div class="trail-body">'
+                    f'<div class="trail-head"><span class="trail-title">{escape(title)}</span>'
+                    f'<span class="trail-value">{escape(value)}</span></div>'
+                    f'<p class="trail-detail">{escape(detail)}</p>{formula_html}</div></li>')
+    st.html(f'<ol class="trail">{"".join(rows)}</ol>')
+
+
+def changes(mix: list[tuple[str, str, str]], items: list[tuple[str, str, str, str]]) -> None:
+    """What changed since the last portfolio: the asset-class mix as (name, before, after), then each
+    decision that moved as (step, before, after, why)."""
+    mix_html = "".join(f'<div class="change-mix-row"><span>{escape(n)}</span><span class="change-from">{escape(b)}'
+                       f'</span><span class="change-arrow">→</span><span class="change-to">{escape(a)}</span></div>'
+                       for n, b, a in mix)
+    rows = "".join(f'<li><span class="change-step">{escape(t)}</span><span class="change-values">{escape(b)} → '
+                   f'{escape(a)}</span>{f"<p>{escape(why)}</p>" if why else ""}</li>' for t, b, a, why in items)
+    st.html(f'<div class="change-card"><div class="label">What changed since the last portfolio</div>'
+            f'<div class="change-mix">{mix_html}</div><ul class="change-list">{rows}</ul></div>')
+
+
 def table(columns: list[str], rows: list[list[str]], *, empty: str, numeric: set[int] = frozenset()) -> None:
     """A quiet table. columns are headings; rows are already-formatted cells. numeric holds
     the indexes of right-aligned figure columns. With no rows, empty explains why."""

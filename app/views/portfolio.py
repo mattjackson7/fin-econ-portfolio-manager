@@ -1,17 +1,60 @@
-"""Portfolio: what is held, at what weight, how it has performed, and where the exposure lies."""
+"""Portfolio: why the model chose this portfolio (the chain of decisions from the client's answers, and
+what changed since the last one), then what is held, how it has performed, and where the exposure lies."""
 import streamlit as st
 
-from services.contracts import PERIODS
+from services import profile
+from services.contracts import PERIODS, Exposure
 from services.source import get_source
 from ui import charts
 from ui import components as ui
 from ui import format as fmt
+from ui.shell import page
 
 source = get_source()
 period = st.session_state.get("period", "YTD")
 
-ui.page_header("Portfolio", "What you hold, how it has performed, and where your exposure lies. "
-                            "Every figure here is realized.")
+ui.page_header("Portfolio", "Why the model chose this portfolio, step by step from your answers. Then what you "
+                            "hold today, how it has performed and where your exposure lies.")
+
+# ---- Why this portfolio (expected: the model's target) ----
+trail = source.decision_trail()
+problem = source.problem()
+if problem:
+    ui.empty("No portfolio could be built from these answers.", problem)
+elif trail is None:
+    ui.empty("Your portfolio's reasoning appears here.",
+             "Once your profile is complete, every decision from your answers to the final mix is shown here, "
+             "with the rule and the formula behind it.")
+    ui.link("Complete your profile", page("settings" if profile.missing_required() != ["goals"] else "goals"),
+            key="why-profile", primary=False)
+else:
+    if trail.changes and trail.mix_before is not None:
+        before = {s.label: s.weight for s in trail.mix_before}
+        after = {s.label: s.weight for s in trail.mix}
+        names = [b for b in ("equity", "bonds", "real_assets", "crypto") if before.get(b, 0) or after.get(b, 0)]
+        ui.changes([(fmt.label(b), fmt.pct(before.get(b, 0.0), 0), fmt.pct(after.get(b, 0.0), 0)) for b in names],
+                   [(c.step, c.before or "not applied", c.after or "no longer applies", c.detail) for c in trail.changes])
+    why_col, mix_col = ui.split("why")
+    with why_col:
+        ui.label("Why this portfolio", "Each decision, in order, from your answers")
+        ui.steps([(s.step, s.value, s.detail, s.formula) for s in trail.steps])
+        if trail.unused:
+            ui.gap(10)
+            ui.label("Recorded, but they don't change the mix")
+            st.html('<ul class="unused">' + "".join(f"<li>{ui.escape(u)}</li>" for u in trail.unused) + "</ul>")
+    with mix_col, ui.card("target"):
+        ui.card_title("Target mix", "Expected")
+        ui.allocation(charts.allocation_slices(Exposure(by="asset_class", slices=trail.mix)), empty="")
+        ui.gap(8)
+        ui.fund_rows(["Fund", "Target"], [(t, [fmt.pct(w)]) for t, _, w in trail.top], key="target",
+                     detail=source.fund_detail, numeric={1}, widths=[1.2, 0.8], empty="")
+        ui.note("The model's target today. Holdings below drift from it between reviews; the Trade page lists "
+                "the trades that bring them back.")
+
+ui.gap(36)
+ui.divider()
+ui.gap(8)
+ui.label("What you hold", "Every figure from here down is realized")
 
 value = source.value()
 realized = source.realized_stats(period)

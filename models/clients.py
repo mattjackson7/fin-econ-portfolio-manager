@@ -60,6 +60,9 @@ class IndividualProfile:
     short_term_amount: float | None = None  # roughly how much, in total, over those 36 months
     risk_capacity: str | None = None  # the client's own read of their capacity for loss: low, medium, high
     reinvest_dividends: bool = True
+    # What each risk answer implies on the 1-10 scale ({kind: tolerance}), for explaining the
+    # risk_tolerance above. Optional: only the explanation uses it.
+    risk_evidence: dict = field(default_factory=dict)
 
 
 @dataclass

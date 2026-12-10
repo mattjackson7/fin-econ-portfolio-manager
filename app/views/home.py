@@ -20,7 +20,8 @@ with main:
     value = source.value()
     with figure:
         ui.hero(
-            "Portfolio value",
+            f"Portfolio value · {fmt.money(value.invested)} invested Jan 2024" if value and value.invested
+            else "Portfolio value",
             fmt.money(value.value) if value else None,
             change=fmt.pct(value.returns.get(period), signed=True) if value else None,
             period=period,
@@ -62,13 +63,12 @@ elif problem:
     headline, detail, action, target = "No portfolio meets all of these answers.", problem, "Adjust your limits", "settings"
 elif missing:
     headline = "Your investor profile comes first."
-    detail = ("Your age, investable assets, goals and five risk questions are needed "
-              "before a portfolio can be built for you.")
-    action, target = "Complete your profile", "goals" if missing == ["goals"] else "settings"
+    detail = "Tell the Assistant your age and how much you have to invest, or fill in My Profile."
+    action, target = "Complete your profile", "settings"
 else:
     headline = "Your profile is complete."
-    detail = "An assessment will be written here once a portfolio has been built from it."
-    action, target = "View research", "research"
+    detail = None
+    action, target = "See why", "portfolio"
 
 text, act = ui.with_action("assessment")
 with text:

@@ -29,7 +29,9 @@ import os
 from pathlib import Path
 
 from models import whatif
-from models.intake import account_check, json_schema, optional_extras, questions_for_portfolio, summary
+from models.intake import (
+    account_check, assumed, json_schema, optional_extras, questions_for_portfolio, summary, worth_asking,
+)
 from models.risk_measures import CONFIDENCES, HORIZONS as RISK_HORIZONS
 from models.shocks import LABELS as SHOCK_LABELS, POINTS, PRESETS, SHOCK_KEYS
 from services import profile
@@ -89,7 +91,7 @@ TOOLS AND NUMBERS:
   and cons of paying down debt vs investing, what the Fed does) you may explain from your own knowledge.
   If you mention a general market figure, say it is a rough historical rule of thumb, not a forecast.
 - get_intake_status: what's recorded and what's still needed. Call it at the start of a conversation and
-  before saying anything is missing (the client may have filled things in on the Settings page).
+  before saying anything is missing (the client may have filled things in on the My Profile page).
 - set_client_info: record values. get_portfolio: their portfolio, explanation, goal chances, trades.
 - PRESENTING THE PORTFOLIO: open with one or two sentences: the target_mix (e.g. "85% stocks, 4% bonds and 11%
   real assets across 17 funds") and the single biggest reason, taken from why (usually the risk_used step and what
@@ -355,6 +357,9 @@ def _status(errors: list | None = None) -> dict:
     given, the account's contribution check, and one instruction for the next message."""
     intake = profile.intake()
     ask = questions_for_portfolio(intake)
+    # While the age or amount is missing, the same one message also asks for goals, savings and risk: they
+    # shape the plan most. Only the first two can hold the portfolio up.
+    ask = ask + [f for f in worth_asking(intake) if f not in ask] if ask else ask
     ready = not profile.missing_required()
     extras = optional_extras(intake)
     out = {
@@ -362,7 +367,7 @@ def _status(errors: list | None = None) -> dict:
         "portfolio_ready": ready,
         "ask_all_of_these": [{"variable": f.name, "question": f.question} for f in ask],
         "optional_extras_not_given": [{"variable": k, "ask": v} for k, v in extras.items()],
-        "assumed_defaults": [DEFAULTS_IN_WORDS[k] for k in DEFAULTS_IN_WORDS if intake.get(k) is None],
+        "assumed_defaults": assumed(intake) + [DEFAULTS_IN_WORDS[k] for k in DEFAULTS_IN_WORDS if intake.get(k) is None],
     }
     check = account_check(intake)
     if check:
@@ -370,16 +375,19 @@ def _status(errors: list | None = None) -> dict:
     fix = " and what needs fixing from errors" if errors else ""
     if ask:
         out["instruction"] = (
-            (f"Ask for every item in ask_all_of_these{fix} in ONE message, as a short numbered checklist."
-             if len(ask) > 1 or errors else "Ask for this last item.")
+            (f"Ask for every item in ask_all_of_these{fix} in ONE message, as a short numbered checklist. Say rough "
+             "answers are fine and anything they skip gets a sensible default; only the age and the amount are "
+             "needed to build it." if len(ask) > 1 or errors else "Ask for this last item.")
             + (" In that same message, if you haven't already, add one line offering optional_extras_not_given "
                "(all optional, skip any). Never ask about them separately." if extras else ""))
     elif errors:
         out["instruction"] = ("Some values were rejected: ask to fix them in ONE message. Optional details never "
                               "hold up the portfolio.")
     elif ready:
-        out["instruction"] = ("The profile is complete: call get_portfolio now and present it. Don't ask for "
-                              "optional extras as a follow-up; they never hold up the portfolio.")
+        out["instruction"] = ("Enough to build the portfolio: call get_portfolio now and present it. In one short "
+                              "line, say what you assumed for anything they didn't mention (the first items of "
+                              "assumed_defaults: risk level, goals, savings) so they can correct it. Don't ask for "
+                              "more before presenting; details never hold up the portfolio.")
     out["risk_status"] = profile.risk_status()
     return out
 
@@ -423,7 +431,7 @@ def _portfolio(source) -> dict:
         "optional_extras_not_given": list(optional_extras(profile.intake())),
         "notes": ["Figures are model estimates and backtests (values in dollars, returns as fractions).",
                   "target_mix and target_holdings are the portfolio the model chose; account_holdings_today have drifted from it since the last review.",
-                  "The account is a demo: the client's money run by the manager since 2024, scaled to today's value."],
+                  "The account is a demo: the client's amount invested in Jan 2024 and run by the manager since (a real backtest), so account_holdings_today values include that growth. Plans and goals use the amount they have today."],
     }
 
 
@@ -556,9 +564,34 @@ def call_tool(name: str, arguments: dict, source) -> dict:
 
 
 # ---- The conversation ----
+def complete_history(messages: list[dict]) -> list[dict]:
+    """Takes the conversation; returns it without unfinished tool calls: an assistant message whose tool
+    calls didn't all get a result (a turn cut off midway, e.g. by a page rerun), and any tool result with
+    no call before it. OpenAI rejects a conversation containing either, which would fail every later turn."""
+    out, i = [], 0
+    while i < len(messages):
+        m = messages[i]
+        if m.get("role") == "tool":  # a result whose call was dropped
+            i += 1
+            continue
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            j = i + 1
+            while j < len(messages) and messages[j].get("role") == "tool":
+                j += 1
+            answered = {r.get("tool_call_id") for r in messages[i + 1:j]}
+            if {c["id"] for c in m["tool_calls"]} <= answered:
+                out.extend(messages[i:j])
+            i = j
+            continue
+        out.append(m)
+        i += 1
+    return out
+
+
 def for_api(messages: list[dict]) -> list[dict]:
-    """The conversation as OpenAI accepts it: only the keys it knows (chart attachments stay here)."""
-    return [{k: v for k, v in m.items() if k in API_KEYS} for m in messages]
+    """The conversation as OpenAI accepts it: only complete tool calls (complete_history), and only the
+    keys OpenAI knows (chart attachments stay here)."""
+    return [{k: v for k, v in m.items() if k in API_KEYS} for m in complete_history(messages)]
 
 
 def run_turn(client, model: str, messages: list[dict], source) -> str:

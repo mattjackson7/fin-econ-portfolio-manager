@@ -12,8 +12,7 @@ from ui import components as ui
 source = get_source()
 chosen = state.get()
 
-ui.page_header("Scenarios", "What a shock would do to your portfolio, its value over the next ten years and "
-               "your goals. Every scenario runs on a copy: your real portfolio never changes.")
+ui.page_header("Scenarios", "Runs on a copy. Your real portfolio never changes.")
 
 CUSTOM = "custom"
 SHOCKS = [k for k, p in PRESETS.items() if not p.crisis]
@@ -94,7 +93,7 @@ ui.gap(12)
 outcome = source.scenario(None if preset == CUSTOM else preset, shock, co_move, portfolio)
 if outcome is None:
     ui.empty("No portfolio to test yet",
-             "Complete your profile in Settings or with the Assistant, then come back to see how each shock would hit it.")
+             "Complete your profile in My Profile or with the Assistant, then come back to see how each shock would hit it.")
 elif preset == CUSTOM and not shock:
     ui.empty("Move a slider to set a shock", "Each slider is one market moving by surprise, all at once, today.")
 else:

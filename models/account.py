@@ -2,12 +2,12 @@
 trades the manager would propose today.
 
 The project has no real brokerage account, so the account is a demo built from a real
-backtest: the client's money run by the manager (shock-aware rebalancing, the project's own
-rules) since ACCOUNT_START, scaled so that today's value equals the amount the client said they
-have. Every past figure therefore comes from actual prices and the manager's actual decisions;
-only the dollar amounts are scaled.
+backtest: the amount the client said they have, invested on ACCOUNT_START and run by the manager
+since (shock-aware rebalancing, the project's own rules), with no further additions. Every figure
+comes from actual prices and the manager's actual decisions, so today's value is what that money
+would be worth now.
 
-    acct = simulate_account(returns, strategy, value_today=120_000)
+    acct = simulate_account(returns, strategy, invested=120_000)
     acct.values, acct.weights, acct.history
     why = review_due(acct)              # None, or the reason a review or rebalance is due today
     proposed_trades(acct.weights, new_target, why)
@@ -41,15 +41,15 @@ class Account:
     fund_returns: pd.DataFrame  # daily fund returns over the account's life (for holdings' returns)
 
 
-def simulate_account(returns: pd.DataFrame, strategy, value_today: float, start=ACCOUNT_START,
+def simulate_account(returns: pd.DataFrame, strategy, invested: float, start=ACCOUNT_START,
                      **settings) -> Account:
-    """Takes daily fund returns, a strategy (e.g. portfolio.make_client_strategy), the account's
-    value today and optional walk_forward settings (default MANAGER); returns the Account."""
+    """Takes daily fund returns, a strategy (e.g. portfolio.make_client_strategy), the amount invested
+    at the start and optional walk_forward settings (default MANAGER); returns the Account."""
     opts = {**MANAGER, **settings}
     log = []
     port, targets, turnover = walk_forward(returns, strategy, start=start, reasons=log, **opts)
     growth = (1 + port).cumprod()
-    values = value_today * growth / growth.iloc[-1]
+    values = invested * growth
 
     last_trade = targets.index[-1]
     target = targets.iloc[-1]
@@ -64,7 +64,7 @@ def simulate_account(returns: pd.DataFrame, strategy, value_today: float, start=
     reviews = history.index[history["reason"] != DRIFT]
     last_review = reviews[-1]
     i = port.index.get_loc(last_review)
-    value_at_review = float(values.iloc[i - 1]) if i > 0 else float(values.iloc[0] / (1 + port.iloc[0]))
+    value_at_review = float(values.iloc[i - 1]) if i > 0 else float(invested)
     return Account(
         values=values, returns=port, weights=current[current > 1e-9], target=target[target > 1e-9],
         history=history, targets=targets, last_review=last_review, value_at_last_review=value_at_review,

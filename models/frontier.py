@@ -7,11 +7,21 @@ returns are the equilibrium excess returns plus the cash rate, so they are total
 (nominal), and the cash rate is where the capital market line starts.
 
     est = estimates(returns, universe, spec)
-    frontier = efficient_frontier(est, spec)
+    frontier = efficient_frontier(risky(est), spec)   # the frontier of risky assets (no T-bill funds)
     risk_return(weights, est)       # expected return, volatility and Sharpe of any portfolio
     min_variance_point(est, spec)   # the least risky portfolio within the limits
     fund_points(est)                # each eligible fund on its own
     tangency(frontier, rf)          # the frontier portfolio with the best Sharpe ratio for a given rf
+    complete_portfolio(point, tan, rf, lam)  # y*: the share in the tangency portfolio, the rest in T-bills
+
+As in the textbook (two-fund separation): the efficient frontier is drawn from the risky assets only, and
+T-bill funds (category cash_like) are the risk-free asset. The capital market line runs from the risk-free
+rate through the tangency portfolio, the risky frontier's best Sharpe ratio, and lies above the frontier
+everywhere else. A client whose optimal share y* = (E[r_T] - r_f) / (lambda sigma_T^2) is below 1 holds the
+tangency portfolio plus T-bills: a point on the CML, with the tangency's Sharpe ratio. Above 1 they would have
+to borrow; clients can't, so the optimizer moves up the risky frontier instead, at a lower Sharpe ratio.
+With equilibrium (CAPM) expected returns every diversified portfolio earns close to the market's reward for
+risk, so the risky frontier runs close to the CML and those Sharpe ratios differ only a little.
 
 The expected returns are fixed (equilibrium excess returns plus the market cash rate). The
 risk-free rate given to tangency() is the risk-free asset the capital market line starts from,
@@ -59,6 +69,34 @@ def risk_return(weights: pd.Series, est: Estimates) -> dict:
     vol = float(np.sqrt(w @ est.cov @ w))
     return {"expected_return": est.risk_free + excess, "volatility": vol,
             "sharpe": excess / vol if vol > 0 else None}
+
+
+RISK_FREE_CATEGORY = "cash_like"  # T-bill funds: the risk-free asset, not part of the risky frontier
+
+
+def risky(est: Estimates) -> Estimates:
+    """Takes Estimates; returns them without the T-bill funds (the risk-free asset), for the frontier of
+    risky assets."""
+    cash = est.funds.index[est.funds["category"] == RISK_FREE_CATEGORY]
+    if len(cash) == len(est.funds):
+        return est
+    return Estimates(est.funds.drop(index=cash), est.excess_returns.drop(cash), est.cov.drop(index=cash, columns=cash),
+                     est.risk_free)
+
+
+def complete_portfolio(point: dict, tan: dict, risk_free: float, risk_aversion: float) -> dict:
+    """Takes a portfolio's {volatility, expected_return}, the tangency portfolio, the risk-free rate and the
+    client's risk aversion; returns where the portfolio sits against the capital market line:
+    y_star = (E[r_T] - r_f) / (lambda sigma_T^2), the textbook optimal share in the tangency portfolio;
+    on_cml: the portfolio's Sharpe ratio is the tangency's (within 0.005), so it has the same risk and return
+    as y = sigma / sigma_T in the tangency portfolio and 1 - y in T-bills; beyond: it is riskier than the
+    tangency portfolio (staying on the CML there would need borrowing)."""
+    premium, vol_t = tan["expected_return"] - risk_free, tan["volatility"]
+    sharpe_t = premium / vol_t
+    sharpe = (point["expected_return"] - risk_free) / point["volatility"]
+    return {"y_star": premium / (risk_aversion * vol_t ** 2), "y": point["volatility"] / vol_t,
+            "on_cml": abs(sharpe - sharpe_t) <= 0.005, "beyond": point["volatility"] > vol_t * 1.02,
+            "sharpe": sharpe, "tangency_sharpe": sharpe_t}
 
 
 def efficient_frontier(est: Estimates, spec: PortfolioSpec, risk_aversions=RISK_AVERSIONS) -> pd.DataFrame:
@@ -112,8 +150,10 @@ def tangency(frontier: pd.DataFrame, risk_free: float, samples: int = 400) -> di
     f = frontier.sort_values("volatility")
     if len(f) < 2:
         return None
-    vol = np.linspace(f["volatility"].iloc[0], f["volatility"].iloc[-1], samples)
-    ret = np.interp(vol, f["volatility"], f["expected_return"])
+    # Between the computed frontier points, and the points themselves (exact portfolios, so the best of them
+    # is never missed by the straight-line interpolation in between).
+    vol = np.concatenate([np.linspace(f["volatility"].iloc[0], f["volatility"].iloc[-1], samples), f["volatility"]])
+    ret = np.concatenate([np.interp(vol[:samples], f["volatility"], f["expected_return"]), f["expected_return"]])
     with np.errstate(divide="ignore", invalid="ignore"):
         sharpe = np.where(vol > 0, (ret - risk_free) / vol, -np.inf)
     i = int(np.argmax(sharpe))

@@ -89,11 +89,11 @@ def optimizer_step(weights: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec,
     mix = weights.groupby(funds["bucket"].reindex(weights.index)).sum()
     return step(
         "optimizer", "The optimizer's choice", mix_words(mix),
-        f"Out of {n_eligible} eligible ETFs, mean-variance optimization picks the {len(weights)}-fund mix with the "
-        "best expected return for the risk level, within every limit above. Expected returns are equilibrium "
-        "returns (the ones that make a standard 60/34/5/1 mix optimal, so recent winners aren't chased); risk is "
-        "estimated from the last two years of daily returns with Ledoit-Wolf shrinkage. " + " ".join(limits),
-        f"maximize  expected return − λ/2 × variance  (λ = {spec.risk_aversion:.2f}), fully invested, no short sales")
+        f"Mean-variance optimization over {n_eligible} ETFs picks the {len(weights)}-fund mix with the best expected "
+        "return for this risk level, within every limit above. " + " ".join(limits),
+        f"maximize μ·w − λ/2 · wᵀΣw (λ = {spec.risk_aversion:.2f}), fully invested, no short sales; μ = equilibrium "
+        "returns that make a 60/34/5/1 mix optimal (no chasing recent winners); Σ = Ledoit-Wolf, 2 years of daily "
+        "returns")
 
 
 def eligible_funds(universe: pd.DataFrame, spec: PortfolioSpec, available, skip_duplicates: bool = True) -> pd.DataFrame:
@@ -160,11 +160,17 @@ def usable_spec(spec: PortfolioSpec, universe: pd.DataFrame, returns: pd.DataFra
         return spec.fallback
 
 
-def explain_limits(w: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec) -> list[str]:
-    """Takes final weights, the eligible funds and the spec; returns a sentence for each
-    limit the portfolio is pressed against (the limits that shaped it)."""
+def explain_limits(w: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec, cov: pd.DataFrame | None = None,
+                   max_variance: float | None = None) -> list[str]:
+    """Takes final weights, the eligible funds and the spec (and the covariance and risk budget, if any);
+    returns a sentence for each limit the portfolio is pressed against (the limits that shaped it)."""
     notes = []
     w = w.reindex(funds.index, fill_value=0.0)
+    if max_variance is not None and cov is not None:
+        c = cov.loc[funds.index, funds.index]
+        if float(w @ c @ w) >= max_variance * 0.995:
+            notes.append(f"Total risk is at its budget: a {spec.risk_budget:.0%} stock / "
+                         f"{1 - spec.risk_budget:.0%} bond mix's volatility ({max_variance ** 0.5:.1%}).")
     for bucket, (lo, hi) in spec.bucket_bounds.items():
         share = w[funds.index[funds["bucket"] == bucket]].sum()
         if hi < 1 and share >= hi - TOL:
@@ -214,7 +220,8 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
     else:
         raise ValueError(f"Unknown expected_returns setting {settings.expected_returns!r}")
 
-    weights = _optimize(funds, mu, cov, hedge, spec, start_weights)
+    budget = risk_budget(funds, cov, spec)
+    weights = _optimize(funds, mu, cov, hedge, spec, start_weights, budget)
     n_eligible, notes = len(funds), []
     for _ in range(MAX_PRUNE_ROUNDS):
         small = weights.index[weights < settings.min_position]
@@ -226,11 +233,11 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
         except InfeasibleSpec:
             notes.append(f"Some positions are under {settings.min_position:.0%}: dropping them would break a limit.")
             break
-        funds, weights = kept, _optimize(kept, mu, cov, hedge, spec, weights)
+        funds, weights = kept, _optimize(kept, mu, cov, hedge, spec, weights, budget)
     weights = weights[weights > TOL]
     weights /= weights.sum()
     avg_esg = float(funds["esg"].reindex(weights.index) @ weights)
-    limits = explain_limits(weights, funds, spec)
+    limits = explain_limits(weights, funds, spec, cov, budget)
     explanation = list(spec.reasons) + limits + notes
     explanation.append(f"Average ESG score of the portfolio: {avg_esg:.1f} out of 100.")
     trace = list(spec.trace) or [step(f"rule-{i}", "Rule", "", r) for i, r in enumerate(spec.reasons)]
@@ -238,20 +245,33 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
     return PortfolioResult(weights, mu[weights.index], explanation, trace, list(spec.unused))
 
 
-def _optimize(funds, mu, cov, hedge, spec, x0=None) -> pd.Series:
+def risk_budget(funds: pd.DataFrame, cov: pd.DataFrame, spec: PortfolioSpec) -> float | None:
+    """Takes the eligible funds, the covariance and the spec; returns the most variance the portfolio may
+    have (spec.risk_budget): the variance of the plain stock/bond reference mix with that share in stocks.
+    None if the spec sets no risk budget."""
+    if spec.risk_budget is None:
+        return None
+    share = float(spec.risk_budget)
+    ref = reference_weights(funds, {"equity": share, "bonds": 1 - share}).reindex(cov.index).fillna(0.0)
+    return float(ref @ cov @ ref)
+
+
+def _optimize(funds, mu, cov, hedge, spec, x0=None, max_variance=None) -> pd.Series:
     """Mean-variance over the given funds with all the spec's limits; returns weights.
     The liability proxy stays in the covariance even if the client may not hold it, so the
-    hedge can still be measured (see _project_hedge)."""
+    hedge can still be measured (see _project_hedge). max_variance is the risk budget; if no
+    portfolio can meet it with the other limits (rare), it is dropped rather than failing."""
     idx = funds.index
-    w = mean_variance(
-        mu[idx], cov.loc[idx, idx], spec.risk_aversion,
-        max_weight=spec.max_weight,
-        esg_scores=funds["esg"].values if spec.min_esg_score is not None else None,
-        min_esg=spec.min_esg_score or 0.0,
-        buckets=funds["bucket"], bucket_bounds=spec.bucket_bounds,
-        hedge=_project_hedge(hedge, cov, idx),
-        x0=x0,
-    )
+    args = dict(max_weight=spec.max_weight,
+                esg_scores=funds["esg"].values if spec.min_esg_score is not None else None,
+                min_esg=spec.min_esg_score or 0.0, buckets=funds["bucket"], bucket_bounds=spec.bucket_bounds,
+                hedge=_project_hedge(hedge, cov, idx), x0=x0)
+    try:
+        w = mean_variance(mu[idx], cov.loc[idx, idx], spec.risk_aversion, max_variance=max_variance, **args)
+    except ValueError:
+        if max_variance is None:
+            raise
+        w = mean_variance(mu[idx], cov.loc[idx, idx], spec.risk_aversion, **args)
     return w[w > TOL]
 
 

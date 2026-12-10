@@ -30,7 +30,7 @@ from models.spec import (
     MARKET_RISK_AVERSION, MIDPOINT_TOLERANCE, TOLERANCE_POINTS_PER_HALVING, tolerance_to_risk_aversion,
 )
 
-MARKET_SHARPE = 0.27  # reward per unit of risk of the reference portfolio in our equilibrium returns
+MARKET_SHARPE = 0.41  # reward per unit of risk of the reference portfolio (spec.MARKET_RISK_AVERSION x its volatility)
 BAD_YEAR_Z = 1.645  # a 1-in-20 bad year is 1.645 standard deviations below normal
 BET_UP, BET_DOWN = 0.30, 0.15  # the 50/50 bet: savings rise 30% or fall 15%
 CASH_RATE = 0.035  # yearly return on cash, close to today's policy rate; returns above it need risk

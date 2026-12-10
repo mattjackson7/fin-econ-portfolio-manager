@@ -9,8 +9,8 @@ from models.intake import missing
 
 ENTRY = str(Path(__file__).resolve().parents[1] / "app" / "Home.py")
 
-PAGES = ["views/home.py", "views/portfolio.py", "views/optimize.py", "views/scenarios.py", "views/research.py",
-         "views/trade.py", "views/goals.py", "views/settings.py"]
+PAGES = ["views/home.py", "views/portfolio.py", "views/optimize.py", "views/scenarios.py",
+         "views/trade.py", "views/settings.py"]
 
 
 def _app() -> AppTest:

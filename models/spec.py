@@ -15,8 +15,13 @@ from models.clients import IndividualProfile, InstitutionalProfile
 # ---- POLICY: the team's judgment calls. Change them here, nowhere else. ----
 
 # Risk aversion of "the market". A client with this risk aversion holds the reference
-# portfolio (see estimation.equilibrium_returns). Common textbook value.
-MARKET_RISK_AVERSION = 2.5
+# portfolio (see estimation.equilibrium_returns), and it sets the reward for risk in the equilibrium
+# returns: the reference mix (60/34/5/1, about 10.9% volatility) is expected to earn
+# MARKET_RISK_AVERSION x its volatility = a Sharpe ratio of about 0.41, close to a balanced portfolio's
+# long-run historical Sharpe (~0.4). The textbook 2.5 is calibrated to an all-stock market; applied to a
+# balanced mix it implies a Sharpe of only 0.27, which understated every portfolio's expected reward.
+# Changing it doesn't change any mix: client risk aversions are scaled by the same factor.
+MARKET_RISK_AVERSION = 3.75
 # Survey tolerance (1-10) that corresponds to the market's risk aversion.
 MIDPOINT_TOLERANCE = 5.5
 # Every this many points of tolerance halves (or doubles) risk aversion.
@@ -63,6 +68,9 @@ class PortfolioSpec:
     unused: answers that were recorded but don't change the mix, each with why (so it's clear they
         were considered, not ignored).
     stats: numbers worth showing (horizon, funded ratio, required return).
+    risk_budget: if set, total risk may be no more than that of a plain stock/bond mix with this share in
+        stocks (the stock limit). Without it a client with a short horizon and a big appetite for risk would
+        get round the stock limit by loading up on the riskiest bonds, real assets and crypto instead.
     fallback: the same spec without the optional personal limits (models/personal.py), used if those
         limits can't all be met with the client's funds, so optional details never stop a portfolio
         from being built. None when no personal limit was applied.
@@ -78,7 +86,16 @@ class PortfolioSpec:
     stats: dict[str, float | None] = field(default_factory=dict)
     trace: list[dict] = field(default_factory=list)
     unused: list[str] = field(default_factory=list)
+    risk_budget: float | None = None
     fallback: "PortfolioSpec | None" = field(default=None, repr=False, compare=False)
+
+
+def _budget_words(eq_cap: float) -> str:
+    """The risk budget (PortfolioSpec.risk_budget) in words, for the horizon step."""
+    if eq_cap >= 1 - 1e-9:
+        return "Total risk is also capped at the broad stock market's, so no fund mix can be riskier than the index."
+    return (f"Total risk is also capped at a plain {eq_cap:.0%}/{1 - eq_cap:.0%} stock/bond mix's, so the limit can't be "
+            "dodged with other risky assets.")
 
 
 def tolerance_to_risk_aversion(tolerance: float) -> float:
@@ -116,13 +133,13 @@ def step(key: str, title: str, value: str, detail: str, formula: str | None = No
 
 # How each kind of risk answer is described in the explanation (models/risk.py has the formulas).
 EVIDENCE_LABELS = {
-    "max_loss": "the bad-year loss you could live with",
-    "max_loss_dollars": "the bad-year loss you could live with, in dollars",
-    "target_return": "the return you hope for",
-    "target_volatility": "the ups and downs you're comfortable with",
-    "stock_share": "the share you'd like in stocks",
+    "max_loss": "bad-year loss",
+    "max_loss_dollars": "bad-year loss in dollars",
+    "target_return": "hoped-for return",
+    "target_volatility": "comfortable ups and downs",
+    "stock_share": "share in stocks",
     "certainty_equivalent": "the 50/50 bet",
-    "self_rating": "your own 1-10 rating",
+    "self_rating": "self-rating",
 }
 
 
@@ -178,17 +195,16 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         reasons.append(f"Horizon {hz:.1f} years: the value-weighted average time until the goals are paid.")
     elif p.horizon_years is not None:
         hz = float(p.horizon_years)
-        reasons.append(f"Horizon {hz:.0f} years, as stated (no goals given).")
+        reasons.append(f"Horizon {hz:.0f} years: no goals given, so the money is assumed to be for retirement.")
     else:
         raise ValueError(f"{p.name}: give either goals or horizon_years.")
 
     # Willingness: what the client said about risk.
     if p.risk_evidence:
         parts = "; ".join(f"{EVIDENCE_LABELS.get(k, k)} → {v:.1f}" for k, v in p.risk_evidence.items())
-        detail = (f"Each risk answer is converted to a risk aversion by its own formula ({parts}), then they are "
-                  "averaged on a log scale.")
+        detail = f"From your answers: {parts}. Averaged."
     else:
-        detail = "From the client's risk answers."
+        detail = "No risk answers given, so the market's average is assumed. Tell the assistant to change it."
     trace.append(step("willingness", "Willingness to take risk", f"{p.risk_tolerance:.1f} of 10", detail,
                       "each answer → λ (models/risk.py); combined = geometric mean of the λs"))
 
@@ -217,9 +233,8 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
             "funded = (assets + PV of savings) ÷ PV of must-have goals, at a 3% real rate"))
     trace.append(step(
         "capacity", "Capacity to take risk", f"{capacity:.1f} of 10",
-        f"Goals {funded:.0%} funded. A plan with no cushion can't make up a big loss, so capacity falls with the "
-        f"funded ratio: {CAPACITY_FUNDED_LOW:.0%} funded or less → {CAPACITY_AT_LOW:.0f}, "
-        f"{CAPACITY_FUNDED_HIGH:.0%} or more → {CAPACITY_AT_HIGH:.0f}.",
+        f"The less of your goals your money covers, the less loss it can absorb: {CAPACITY_FUNDED_LOW:.0%} funded → "
+        f"{CAPACITY_AT_LOW:.0f}, {CAPACITY_FUNDED_HIGH:.0%}+ → {CAPACITY_AT_HIGH:.0f}.",
         f"capacity = {CAPACITY_AT_LOW:.0f} + {CAPACITY_AT_HIGH - CAPACITY_AT_LOW:.0f} × (funded − "
         f"{CAPACITY_FUNDED_LOW}) ÷ {CAPACITY_FUNDED_HIGH - CAPACITY_FUNDED_LOW:.1f}, kept within "
         f"{CAPACITY_AT_LOW:.0f}–{CAPACITY_AT_HIGH:.0f}"))
@@ -235,9 +250,8 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         counted = min(p.dependents, personal.MAX_DEPENDENTS_COUNTED)
         trace.append(step(
             "dependents", "People who depend on you", f"{capacity:.1f} → {lowered:.1f}",
-            f"{who} {rely} on you, so a loss would hurt more people: each lowers capacity by "
-            f"{personal.DEPENDENT_CAPACITY_STEP} (at most {personal.MAX_DEPENDENTS_COUNTED} counted). Any yearly cost "
-            "for them paid from this account is also counted as a must-have goal above.",
+            f"Each person relying on you lowers capacity by {personal.DEPENDENT_CAPACITY_STEP} (up to "
+            f"{personal.MAX_DEPENDENTS_COUNTED}). Money you pay them from this account also counts as a must-have goal.",
             f"capacity − {personal.DEPENDENT_CAPACITY_STEP} × {counted} = {lowered:.2f}"))
     stated = personal.stated_capacity_cap(p.risk_capacity)
     if stated is not None:
@@ -249,16 +263,15 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
     tolerance = min(p.risk_tolerance, capacity)
     if capacity < p.risk_tolerance:
         reasons.append(f"Risk tolerance lowered from {p.risk_tolerance:.1f} to {tolerance:.1f}: {why}.")
-        binding = f"Capacity ({capacity:.1f}) is lower than willingness ({p.risk_tolerance:.1f}), so it decides"
+        binding = "capacity decides"
     else:
         reasons.append(f"Risk tolerance {p.risk_tolerance:.1f} as stated; essential goals are {funded:.0%} funded.")
-        binding = f"Willingness ({p.risk_tolerance:.1f}) is lower than capacity ({capacity:.1f}), so it decides"
+        binding = "willingness decides"
     lam = tolerance_to_risk_aversion(tolerance)
     trace.append(step(
         "risk_used", "Risk level used", f"{tolerance:.1f} of 10 → λ = {lam:.2f}",
-        f"The lower of willingness and capacity, as in a KYC risk profile. {binding}. It becomes the risk aversion "
-        f"λ the optimizer uses (higher λ = fewer stocks; {MIDPOINT_TOLERANCE} of 10 = the market's "
-        f"{MARKET_RISK_AVERSION}).",
+        f"The lower of willingness and capacity; here {binding}. It sets the optimizer's risk aversion λ: "
+        "higher λ, fewer stocks.",
         f"λ = {MARKET_RISK_AVERSION} × 2^(({MIDPOINT_TOLERANCE} − {tolerance:.2f}) ÷ {TOLERANCE_POINTS_PER_HALVING:.0f})"
         f" = {lam:.2f}"))
 
@@ -274,16 +287,17 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         trace.append(step("horizon", "Time horizon and the stock limit",
                           f"{hz:.0f} years; stocks ≤ {p.equity_limit:.0%} (your limit)",
                           f"Your own limit replaces the {eq_cap:.0%} the horizon would allow. It's a ceiling, not a "
-                          "target: the risk level decides how much is actually held."))
+                          "target: the risk level decides how much is actually held. " + _budget_words(p.equity_limit)))
         eq_cap = float(p.equity_limit)
     else:
         reasons.append(f"Equity capped at {eq_cap:.0%} because of the {hz:.0f}-year horizon.")
         trace.append(step(
             "horizon", "Time horizon and the stock limit", f"{hz:.0f} years → stocks ≤ {eq_cap:.0%}",
-            "The horizon is the average time until the goals are paid, weighted by what each payment is worth "
-            f"today. Money needed soon can't wait out a crash, so the stock limit rises from "
-            f"{EQUITY_CAP_SHORT:.0%} (needed now) to {EQUITY_CAP_LONG:.0%} at {LONG_HORIZON}+ years. A ceiling, "
-            "not a target.",
+            ("Average time until your goals are paid." if p.goals else
+             "No goals given, so the money is assumed to be for retirement.")
+            + " Money needed soon can't wait out a crash, so the stock limit "
+            f"rises from {EQUITY_CAP_SHORT:.0%} (now) to {EQUITY_CAP_LONG:.0%} ({LONG_HORIZON}+ years). A ceiling, not "
+            "a target. " + _budget_words(eq_cap),
             f"stock limit = {EQUITY_CAP_SHORT:.0%} + {EQUITY_CAP_LONG - EQUITY_CAP_SHORT:.0%} × min(horizon, "
             f"{LONG_HORIZON}) ÷ {LONG_HORIZON}"))
     buckets = _default_buckets(eq_cap)
@@ -318,6 +332,7 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
                "required_real_return": req, "willingness": p.risk_tolerance, "capacity": capacity},
         trace=trace + ([personal_step] if personal_step else []) + [rules_step],
         unused=unused,
+        risk_budget=eq_cap,
     )
     if buckets != standard:
         relaxed = step("personal_limits", "Limits from your personal details", "not applied", RELAXED_NOTE)

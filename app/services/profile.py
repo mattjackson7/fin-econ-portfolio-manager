@@ -1,6 +1,6 @@
 """The client's answers for this session, kept as a models.intake intake.
 
-Settings and Goals read and write through these functions; validation is models/intake.py's,
+My Profile (views/settings.py) reads and writes through these functions; validation is models/intake.py's,
 so the dashboard, a plain form and the planned chat all accept exactly the same values.
 Answers last for the browser session (they are not saved to disk yet).
 """
@@ -56,8 +56,8 @@ def field(name: str) -> model.Field:
 
 
 def risk_tolerance() -> float | None:
-    """Returns the 1-10 risk tolerance once the risk answers pin it down (models/risk.py), else None."""
-    return risk_model.tolerance(intake()) if risk_model.settled(intake()) else None
+    """Returns the 1-10 risk tolerance from the risk answers given (models/risk.py), or None if there are none."""
+    return risk_model.tolerance(intake())
 
 
 def risk_status() -> dict:

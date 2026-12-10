@@ -41,11 +41,16 @@ def test_valid_values_are_kept_even_when_others_fail():
     assert len(errors) == 4 and all(intake[k] is None for k in ("investable_assets", "goals", "excluded_categories"))
 
 
-def test_savings_age_needed_only_when_saving():
+def test_only_age_and_amount_are_required_and_the_rest_defaults():
     intake = new_intake("individual")
-    assert "savings_until_age" not in [f.name for f in missing(intake, include_optional=False)]
-    set_values(intake, {"annual_savings": 10_000})
-    assert "savings_until_age" in [f.name for f in missing(intake, include_optional=False)]
+    assert [f.name for f in missing(intake, include_optional=False)] == ["age", "investable_assets"]
+    set_values(intake, {"age": 40, "investable_assets": 100_000, "annual_savings": 10_000})
+    assert is_complete(intake)
+    p = to_profile(intake, UNIVERSE)
+    assert p.risk_tolerance == model.DEFAULT_TOLERANCE and p.goals == [] and p.horizon_years == 25
+    assert p.savings_until_age == 65  # savings run to retirement, not stopping today
+    set_values(intake, {"goals": [{"name": "Income", "amount": 3000, "start_age": 60, "end_age": 90, "per_year": 12}]})
+    assert to_profile(intake, UNIVERSE).savings_until_age == 60  # ... or to when the income starts
 
 
 def test_complete_intake_matches_hand_written_profile():
@@ -103,28 +108,18 @@ def test_json_schema_lists_every_variable():
     assert props["max_loss"]["type"] == "number" and props["max_loss"]["maximum"] == 0.8
 
 
-def test_monthly_goal_needs_an_end_age():
+def test_monthly_goal_without_an_end_age_runs_to_90():
     intake = new_intake("individual")
     errors = set_values(intake, {"age": 31, "goals": [{"name": "Retirement income", "amount": 5000, "start_age": 60,
                                                         "per_year": 12}]})
-    assert errors and "end_age" in errors[0] and intake["goals"] is None
+    assert errors == [] and intake["goals"][0]["end_age"] == 90
 
 
-def test_questions_for_portfolio_asks_everything_at_once_and_settles_risk():
+def test_questions_for_portfolio_never_waits_on_detail():
     intake = model.new_intake("individual")
-    first = [f.name for f in model.questions_for_portfolio(intake)]
-    assert first == ["age", "investable_assets", "goals", "annual_savings", "savings_until_age",
-                     "max_loss", "stock_share", "self_rating"]
-    # Answering exactly those (with risk answers that disagree) is always enough for a portfolio.
-    assert model.set_values(intake, {
-        "age": 40, "investable_assets": 200_000, "annual_savings": 0, "savings_until_age": 40,
-        "goals": [{"name": "Home", "amount": 100_000, "start_age": 45}],
-        "max_loss": 0.05, "stock_share": 0.95, "self_rating": 9}) == []
+    assert [f.name for f in model.questions_for_portfolio(intake)] == ["age", "investable_assets"]
+    # Risk answers that disagree, no goals, savings with no stop age: still enough for a portfolio.
+    assert model.set_values(intake, {"age": 40, "investable_assets": 200_000, "annual_savings": 5_000,
+                                     "max_loss": 0.05, "stock_share": 0.95}) == []
     assert model.is_complete(intake) and model.questions_for_portfolio(intake) == []
-
-
-def test_questions_for_portfolio_only_asks_what_is_left():
-    intake = model.new_intake("individual")
-    model.set_values(intake, {"age": 30, "investable_assets": 10_000, "max_loss": 0.2, "annual_savings": 5_000})
-    assert [f.name for f in model.questions_for_portfolio(intake)] == ["goals", "savings_until_age", "stock_share",
-                                                                       "self_rating"]
+    assert model.to_profile(intake, UNIVERSE).risk_tolerance is not None

@@ -241,7 +241,7 @@ def scenario_view(o, *, compact: bool = False, key: str = "scenario") -> None:
            Stat("Change in value", ("+" if change > 0 else "") + fmt.money(change)),
            Stat("Value after", fmt.money(o.value_before + change), note=f"from {fmt.money(o.value_before)}")])
     gap(16)
-    label("Your portfolio through the shock", "Expected · the band holds the middle 80% of outcomes")
+    label("Your portfolio through the shock", "Band: middle 80% of outcomes")
     chart(charts.scenario_path(o), height=240 if compact else 320, key=f"{key}-path")
 
     drivers = [(f.label + (" (typical co-move)" if f.implied else ""), f.contribution) for f in o.factors]
@@ -262,25 +262,20 @@ def scenario_view(o, *, compact: bool = False, key: str = "scenario") -> None:
     left, right = st.columns([1.15, 1], gap="large")
     with left:
         if drivers:
-            label("What drives it", "Contribution to the portfolio's return")
+            label("What drives it", "Effect on your return")
             chart(charts.contributions([d[0] for d in drivers], [d[1] for d in drivers]),
                   height=max(150, 44 * len(drivers) + 30), key=f"{key}-factors")
         top = by_fund[:10]
-        label("By fund", "Contribution to the portfolio's return")
+        label("By fund")
         chart(charts.contributions([f.ticker for f in top], [f.contribution for f in top]),
               height=max(150, 32 * len(top) + 30), key=f"{key}-funds")
     with right:
-        label("Goal chances", "Before and after the shock")
+        label("Goal chances")
         table(["Goal", "Before", "After"],
               [[g.name, fmt.pct(g.before, 0), fmt.pct(g.after, 0)] for g in o.goals],
-              numeric={1, 2}, empty="Add goals in Settings to see how the shock changes your chances.")
-        label("Funds", "Weight · fund's move · effect")
-        table(["Fund", "Weight", "Move", "Effect"],
-              [[f.ticker, fmt.pct(f.weight, 0), fmt.pct(f.fund_return, 1, signed=True),
-                fmt.pct(f.contribution, 1, signed=True)] for f in by_fund],
-              numeric={1, 2, 3}, empty="")
-    label("How this was worked out")
-    st.html('<ul class="explain">' + "".join(f"<li>{escape(line)}</li>" for line in o.explanation) + "</ul>")
+              numeric={1, 2}, empty="Add goals to see how the shock changes your chances.")
+    with st.expander("How this was worked out"):
+        st.html('<ul class="explain">' + "".join(f"<li>{escape(line)}</li>" for line in o.explanation) + "</ul>")
 
 
 # ---- Funds ----

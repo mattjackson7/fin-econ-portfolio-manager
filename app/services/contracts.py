@@ -49,6 +49,7 @@ class PortfolioValue:
     value: float
     as_of: date
     returns: dict[str, float] = field(default_factory=dict)  # {"YTD": 0.031, ...}
+    invested: float | None = None  # what went in at the start of the demo account (Jan 2024)
 
 
 @dataclass(frozen=True)
@@ -127,8 +128,9 @@ class FundPoint:
 class EfficientFrontier:
     """Mean-variance frontier: the lowest volatility for each level of expected return.
 
-    The capital market line runs from risk_free_rate through the tangency portfolio (the frontier
-    point with the best Sharpe ratio at that rate). Sharpe ratios use risk_free_rate."""
+    The frontier is of risky assets only; T-bill funds are the risk-free asset. The capital market line
+    runs from risk_free_rate through the tangency portfolio (the frontier point with the best Sharpe ratio
+    at that rate). Sharpe ratios use risk_free_rate."""
 
     basis: ClassVar[Basis] = Basis.EXPECTED
     volatility: tuple[float, ...]
@@ -139,6 +141,23 @@ class EfficientFrontier:
     tangency: RiskReturn | None = None
     min_variance: RiskReturn | None = None
     funds: tuple[FundPoint, ...] = ()
+    placement: "CmlPlacement | None" = None  # where the optimized portfolio sits against the CML
+
+
+@dataclass(frozen=True)
+class CmlPlacement:
+    """The optimized portfolio against the capital market line (models/frontier.complete_portfolio).
+    y_star: the textbook optimal share in the tangency portfolio, (E[r_T] - r_f) / (lambda sigma_T^2).
+    on_cml: it has the tangency's Sharpe ratio, so the same risk and return as y in the tangency portfolio
+    and 1 - y in T-bills. beyond: riskier than the tangency portfolio (the CML there needs borrowing)."""
+
+    y_star: float
+    y: float
+    on_cml: bool
+    beyond: bool
+    sharpe: float
+    tangency_sharpe: float
+    risk_aversion: float
 
 
 @dataclass(frozen=True)

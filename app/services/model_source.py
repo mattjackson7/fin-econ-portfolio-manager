@@ -4,8 +4,8 @@ Implements the PortfolioSource methods (source.py) and returns the contracts in 
 
 Client-specific figures need a complete intake (services/profile.py); until then they return
 None or an empty list and the pages show their empty states. The account is a demo account
-(models/account.py): the client's money run by the manager since the start of 2024, scaled so
-today's value is the amount they entered. Backtest tables come from report/results/.
+(models/account.py): the amount the client entered, invested at the start of 2024 and run by
+the manager since, so its value today is what that money would be worth now. Backtest tables come from report/results/.
 
 Slow work is cached: shared data once per session (st.cache_resource), and each client's
 figures once per distinct set of answers (st.cache_data, keyed by the intake).
@@ -26,10 +26,12 @@ from models import personal
 from models import risk_measures as rm
 from models import shocks
 from models.estimation import daily_returns, reference_weights
-from models.frontier import efficient_frontier, estimates, fund_points, min_variance_point, risk_return, tangency
+from models.frontier import (
+    complete_portfolio, efficient_frontier, estimates, fund_points, min_variance_point, risk_return, risky, tangency,
+)
 from models.intake import is_complete, to_profile
 from models.macro import estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios
-from models.metrics import performance_summary
+from models.metrics import performance_summary, tbill_returns
 from models.portfolio import REFERENCE_MIX, InfeasibleSpec, build_portfolio, make_client_strategy, usable_spec
 from models.projection import goal_probabilities, growth_projection, real_return, simulate
 from models.policy_rule import cash_rate_for_horizon
@@ -39,7 +41,7 @@ from models.universe import PRICES_FILE, load_universe
 from services import profile
 from services.source import RF_OVERRIDE
 from services.contracts import (
-    HORIZONS, PERIODS, Assessment, DecisionChange, DecisionStep, DecisionTrail, EfficientFrontier, Exposure, FactorImpact, FundImpact, FundPoint, FxExposure,
+    HORIZONS, PERIODS, Assessment, CmlPlacement, DecisionChange, DecisionStep, DecisionTrail, EfficientFrontier, Exposure, FactorImpact, FundImpact, FundPoint, FxExposure,
     FundDetail, GoalChange, GoalOutlook, GrowthProjection, Holding, Optimization, PerformanceHistory, PortfolioValue,
     ProposedTrade, RealizedStats, RiskFreeRate, RiskMeasures, RiskReturn, ScenarioOutcome, Slice, TailRisk,
 )
@@ -104,6 +106,7 @@ class ClientFigures:
     plan: dict  # inputs for projections: wealth, goals, age, savings
     trace: list  # why the target is what it is: the decision steps (models/spec.py, build_portfolio)
     unused: list  # answers that don't change the mix, and why
+    risk_aversion: float  # the client's lambda (for the complete portfolio on the CML)
 
 
 @st.cache_data(show_spinner="Running the portfolio model...", max_entries=20)
@@ -123,9 +126,16 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
     result = build_portfolio(window, universe, spec)
     est = estimates(window, universe, spec, risk_free)
     current_rr, target_rr = risk_return(account.weights, est), risk_return(result.weights, est)
-    min_var = min_variance_point(est, spec)
-    frontier = efficient_frontier(est, spec)
-    frontier = pd.concat([pd.DataFrame([{k: min_var[k] for k in ("volatility", "expected_return")}]), frontier])
+    # The textbook frontier: risky assets only. T-bill funds are the risk-free asset (the CML's start).
+    est_risky = risky(est)
+    min_var = min_variance_point(est_risky, spec)
+    frontier = efficient_frontier(est_risky, spec)
+    # The minimum-variance portfolio is a frontier point (the frontier is otherwise sampled at a grid of risk
+    # aversions); so is the optimized portfolio when it holds no T-bills (with T-bills it sits on the CML).
+    cash = est.funds.index[est.funds["category"] == "cash_like"]
+    on_frontier = [min_var] + ([target_rr] if result.weights.reindex(cash).fillna(0.0).sum() < 1e-4 else [])
+    frontier = pd.concat([pd.DataFrame([{k: p[k] for k in ("volatility", "expected_return")}
+                                        for p in on_frontier]), frontier])
     frontier = frontier.sort_values("volatility").drop_duplicates()
     frontier = frontier[frontier["expected_return"].cummax() == frontier["expected_return"]].reset_index(drop=True)
 
@@ -144,7 +154,7 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
         account=account, target=result.weights, explanation=result.explanation, current_rr=current_rr,
         target_rr=target_rr, frontier=frontier, risk_free=risk_free,
         projections={h: growth_projection(sim, h) for h in HORIZONS}, goals=goal_probabilities(sim),
-        scenarios=scenarios, est=est, min_var=min_var, funds=fund_points(est),
+        scenarios=scenarios, est=est, min_var=min_var, funds=fund_points(est), risk_aversion=spec.risk_aversion,
         plan={"wealth": prof.wealth, "goals": prof.goals, "age": prof.age, "savings": prof.annual_savings,
               "savings_years": savings_years, "long_run_cash_rate": cash,
               "long_run_expected_return": long_run_return, "payout_yield": payout},
@@ -160,7 +170,7 @@ def _problem(intake_json: str, risk_free: float) -> str | None:
         _client(intake_json, risk_free)
         return None
     except InfeasibleSpec as e:
-        return (f"No portfolio meets all of these answers at once: {e} Loosen one of the limits on Settings "
+        return (f"No portfolio meets all of these answers at once: {e} Loosen one of the limits on My Profile "
                 "(ESG rating, investments to avoid, or the maximum in stocks).")
     except ValueError as e:
         return f"The model couldn't build a portfolio from these answers: {e}"
@@ -237,10 +247,13 @@ def _scenario(intake_json: str, risk_free: float, preset: str | None, shock_json
                    prices=m["prices"], universe=u, factors=m["factors"], co_move=co_move)
     value = float(f.account.values.iloc[-1])
     plan = f.plan
-    args = dict(goals=plan["goals"], age=plan["age"], expected_return=real_return(rr["expected_return"] - plan["payout_yield"]),
+    args = dict(goals=plan["goals"], age=plan["age"], expected_return=real_return(
+                    plan["long_run_cash_rate"] + rr["expected_return"] - f.risk_free - plan["payout_yield"]),
                 volatility=rr["volatility"], years=max(HORIZONS), annual_savings=plan["savings"],
                 savings_years=plan["savings_years"])
-    base, hit = simulate(value, **args), simulate(value * (1 + r.impact), **args)
+    # Goal chances are planned from the amount the client has today (as everywhere else), not the demo
+    # account's grown value; the shock's dollar effect is on the account.
+    base, hit = simulate(plan["wealth"], **args), simulate(plan["wealth"] * (1 + r.impact), **args)
     year = date.today().year
     before, after = dict(goal_probabilities(base)), dict(goal_probabilities(hit))
     given = set(shocks.clean_shock(shocks.PRESETS[preset].shock if preset else json.loads(shock_json)))
@@ -454,7 +467,7 @@ class ModelSource:
                                            "60/40": round(float(perf.benchmark.iloc[-1]), 4)}
                 bench_daily = (1 + perf.benchmark).pct_change().fillna(perf.benchmark.iloc[0])
                 if len(bench_daily) > 1:
-                    b = performance_summary(bench_daily)
+                    b = performance_summary(bench_daily, rf=tbill_returns(self._figures().account.fund_returns))
                     report[f"stats_60_40_{p}"] = {"annual_return": round(b["Annual return"], 4),
                                                   "volatility": round(b["Annual volatility"], 4),
                                                   "sharpe": round(b["Sharpe ratio"], 2),
@@ -468,8 +481,8 @@ class ModelSource:
             report["backtests_2007_on_example_clients_and_benchmarks"] = bench.round(4).astype(str).to_dict(orient="index")
         if crises is not None:
             report["crisis_returns_example_clients_and_benchmarks"] = crises.round(4).to_dict(orient="index")
-        report["note"] = ("The account is a demo: the client's money run by the manager since 2024, a real backtest "
-                          "scaled to today's value. Backtests are past results, not forecasts.")
+        report["note"] = ("The account is a demo: the client's amount invested in Jan 2024 and run by the manager "
+                          "since, a real backtest. Backtests are past results, not forecasts.")
         return report
 
     # ---- Realized (the demo account) ----
@@ -479,7 +492,7 @@ class ModelSource:
             return None
         a = f.account
         return PortfolioValue(value=float(a.values.iloc[-1]), as_of=a.values.index[-1].date(),
-                              returns={p: acc.period_return(a, p) for p in PERIODS})
+                              returns={p: acc.period_return(a, p) for p in PERIODS}, invested=f.plan["wealth"])
 
     def performance(self, period: str) -> PerformanceHistory | None:
         f = self._figures()
@@ -498,7 +511,8 @@ class ModelSource:
         r = f.account.returns.loc[acc.period_start(f.account.returns.index, period):]
         if len(r) < 2:
             return None
-        s = performance_summary(r, rf=self.risk_free().rate)
+        # Against the T-bill return actually earned each day over the period, not today's rate.
+        s = performance_summary(r, rf=tbill_returns(f.account.fund_returns))
         return RealizedStats(annual_return=s["Annual return"], volatility=s["Annual volatility"],
                              sharpe=s["Sharpe ratio"], max_drawdown=s["Max drawdown"])
 
@@ -529,7 +543,11 @@ class ModelSource:
             return None
         rf = self.risk_free().rate
         tan = tangency(f.frontier, rf)
+        split = complete_portfolio(f.target_rr, tan, rf, f.risk_aversion) if tan else None
         return EfficientFrontier(
+            placement=None if split is None else CmlPlacement(
+                y_star=split["y_star"], y=split["y"], on_cml=split["on_cml"], beyond=split["beyond"],
+                sharpe=split["sharpe"], tangency_sharpe=split["tangency_sharpe"], risk_aversion=f.risk_aversion),
             volatility=tuple(f.frontier["volatility"]), expected_return=tuple(f.frontier["expected_return"]),
             current=_rr(f.current_rr, rf), optimal=_rr(f.target_rr, rf), risk_free_rate=rf,
             tangency=_rr(tan, rf) if tan else None, min_variance=_rr(f.min_var, rf),

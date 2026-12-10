@@ -23,6 +23,7 @@ import pandas as pd  # noqa: E402
 from models.clients import EXAMPLE_INDIVIDUALS, EXAMPLE_INSTITUTIONS  # noqa: E402
 from models.estimation import daily_returns  # noqa: E402
 from models.evaluate import run_backtests, summary_table, to_markdown  # noqa: E402
+from models.metrics import tbill_returns  # noqa: E402
 from models.portfolio import REFERENCE_MIX, PortfolioSettings, make_client_strategy  # noqa: E402
 from models.spec import EQUITY_CAP_LONG, EQUITY_CAP_SHORT, equity_cap, profile_to_spec  # noqa: E402
 from models.universe import PRICES_FILE, load_universe, mark_duplicates  # noqa: E402
@@ -125,7 +126,7 @@ def main() -> None:
     print(f"Running {len(strategies)} backtests ({len(all_variants)} variants x {len(profiles)} clients) from {START}...")
     results = run_backtests(returns, strategies, start=START)
 
-    runs = summary_table(results)
+    runs = summary_table(results, risk_free=tbill_returns(returns))  # Sharpe against actual T-bills
     runs.index = pd.MultiIndex.from_tuples([tuple(i.split(SEP)) for i in runs.index], names=["Variant", "Client"])
     OUT.mkdir(parents=True, exist_ok=True)
     runs.to_csv(OUT / "robustness_runs.csv")

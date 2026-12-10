@@ -17,11 +17,12 @@ def fixed_weights(window):
     return pd.Series({"A": 0.5, "B": 0.5})
 
 
-def test_account_is_scaled_to_today_value_and_tracks_drift():
+def test_account_grows_from_the_amount_invested_and_tracks_drift():
     r = pd.DataFrame({"A": 0.001, "B": 0.0}, index=DAYS)
-    a = acc.simulate_account(r, fixed_weights, value_today=100_000, start="2024-01-02",
+    a = acc.simulate_account(r, fixed_weights, invested=100_000, start="2024-01-02",
                              lookback=100, rebalance_every=None, drift_threshold=None, shock_threshold=None)
-    assert a.values.iloc[-1] == pytest.approx(100_000)
+    assert a.values.iloc[-1] == pytest.approx(100_000 * (1 + acc.period_return(a, "ALL")))
+    assert a.values.iloc[-1] > 100_000  # it grew; it isn't pinned to the amount entered
     assert a.weights["A"] > 0.5 > a.weights["B"]  # A grew, so it is now overweight
     assert acc.holding_returns(a)["A"] == pytest.approx((1.001) ** len(a.returns) - 1, rel=1e-6)
     assert acc.period_return(a, "ALL") == pytest.approx(a.values.iloc[-1] / (a.values.iloc[0] / (1 + a.returns.iloc[0])) - 1)

@@ -17,7 +17,7 @@ from models import whatif
 
 def test_formulas_match_their_definitions():
     # 20% bad-year loss -> volatility 0.20 / 1.645 -> lambda = Sharpe / volatility
-    assert risk.from_max_loss(0.20) == pytest.approx(0.27 * 1.645 / 0.20)
+    assert risk.from_max_loss(0.20) == pytest.approx(risk.MARKET_SHARPE * 1.645 / 0.20)
     # bet +30% / -15%: expected gain 7.5%, variance 0.225^2; certain 0 -> lambda = 2 x 0.075 / 0.050625
     assert risk.from_certainty_equivalent(0.0) == pytest.approx(2 * 0.075 / 0.225 ** 2)
     assert risk.from_max_loss(0.10) > risk.from_max_loss(0.30)  # less loss accepted = more risk-averse
@@ -60,8 +60,8 @@ def test_volunteered_answer_counts_and_unneeded_questions_are_not_asked():
     intake = new_intake("individual")
     set_values(intake, {"age": 40, "investable_assets": 200_000, "max_loss": 0.15, "certainty_equivalent": 0.02,
                         "goals": [{"name": "Retire", "amount": 4000, "start_age": 65, "end_age": 90, "per_year": 12}]})
-    names = [f.name for f in missing(intake)]
-    assert not set(names) & set(risk.MEASURES) and is_complete(intake)
+    names = [f.name for f in missing(intake, include_optional=False)]
+    assert not set(names) & set(risk.MEASURES) and is_complete(intake)  # risk answers never hold up a portfolio
 
 
 def test_profile_uses_measured_tolerance():
@@ -151,7 +151,10 @@ def test_run_on_real_data():
                         "max_loss": 0.2, "certainty_equivalent": 0.03})
     out = whatif.run(intake, universe, window, 0.035, changes={"risk_tolerance": 9},
                      solve_for={"variable": "goal_amount", "goal": "Retirement income"})
-    assert out["changed_plan"]["portfolio_mix"].get("equity", 0) > out["current_plan"]["portfolio_mix"].get("equity", 0)
+    # more risk tolerance alone means more stocks (with a goal solved for, the plan is rebuilt at the bigger goal,
+    # which lowers capacity, so compare without solving)
+    bolder = whatif.run(intake, universe, window, 0.035, changes={"risk_tolerance": 9})
+    assert bolder["changed_plan"]["portfolio_mix"].get("equity", 0) > bolder["current_plan"]["portfolio_mix"].get("equity", 0)
     assert out["solution"]["reachable"] and out["solution"]["value"] > 0 and out["solution"]["answer"]
     assert "->" in out["comparison"]
     assert "error" in whatif.run(new_intake("individual"), universe, window, 0.035)

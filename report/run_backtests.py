@@ -20,6 +20,7 @@ from models.estimation import daily_returns  # noqa: E402
 from models.evaluate import (  # noqa: E402
     crisis_table, rebalancing_table, run_backtests, summary_table, to_markdown, trades_table, wealth_curves,
 )
+from models.metrics import tbill_returns  # noqa: E402
 from models import policy_rule  # noqa: E402
 from models.portfolio import make_client_strategy  # noqa: E402
 from models.spec import profile_to_spec  # noqa: E402
@@ -63,7 +64,7 @@ def main() -> None:
     results = run_backtests(returns, strategies, start=START, **SETTINGS)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    summary = summary_table(results)
+    summary = summary_table(results, risk_free=tbill_returns(returns))  # Sharpe against actual T-bills
     crises = crisis_table(results)
     rebal = rebalancing_table(results, returns)
     curves = wealth_curves(results, start=START)

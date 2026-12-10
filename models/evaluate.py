@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from models.backtest import walk_forward
-from models.metrics import performance_summary
+from models.metrics import performance_summary, tbill_returns
 
 # Market stress periods: US stock market (S&P 500) peak to trough.
 CRISES = {
@@ -68,14 +68,15 @@ def run_backtests(returns: pd.DataFrame, strategies: dict, parallel: bool = True
 
 
 # ---- Summaries ----
-def summary_table(results: dict, start=None, end=None) -> pd.DataFrame:
-    """Takes {name: Backtest} and an optional period; returns one row per strategy: the
-    performance_summary statistics, plus trades and turnover per year (the first purchase not
-    counted; turnover = share of the portfolio traded) and the average number of funds held."""
+def summary_table(results: dict, start=None, end=None, risk_free: pd.Series | None = None) -> pd.DataFrame:
+    """Takes {name: Backtest}, an optional period and the daily T-bill returns (metrics.tbill_returns; the
+    Sharpe ratio is measured against them, or against zero if not given); returns one row per strategy: the
+    performance_summary statistics, plus trades and turnover per year (the first purchase not counted;
+    turnover = share of the portfolio traded) and the average number of funds held."""
     rows = {}
     for name, bt in results.items():
         r = bt.returns.loc[start:end]
-        stats = performance_summary(r)
+        stats = performance_summary(r, rf=0.0 if risk_free is None else risk_free)
         t = bt.targets.loc[r.index.min():r.index.max()]
         years = len(r) / 252
         later = bt.turnover.loc[t.index].iloc[1:]

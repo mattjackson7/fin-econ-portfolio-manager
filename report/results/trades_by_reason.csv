@@ -1,7 +1,7 @@
 Strategy,drift rebalance,macro review,scheduled review,shock review
 Young professional,0,0,239,0
 Young professional (shock-aware),0,0,80,18
-Young professional (shock + macro),0,30,80,17
+Young professional (shock + macro),0,30,80,16
 Near-retiree,0,0,239,0
 Near-retiree (shock-aware),4,0,80,3
 Near-retiree (shock + macro),3,30,80,2

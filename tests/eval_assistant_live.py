@@ -82,3 +82,17 @@ def test_the_demo_script_records_the_demo_client_every_time(session, attempt):
         reply = assistant.run_turn(client, name, messages, source)
         assert demo.matches(session["intake"], step), json.dumps(session["intake"], default=str)
         assert "get_portfolio" in tools_called(messages, start), f"No portfolio after line {step + 1}:\n{reply}"
+
+
+def test_a_client_who_gives_only_the_basics_still_gets_a_portfolio(session):
+    """Rehearsals kept stalling on "one more question". Age and amount alone must build the portfolio in
+    the same turn, with the assumptions said out loud."""
+    import openai
+
+    from services.model_source import ModelSource
+
+    client, name, source = openai.OpenAI(api_key=KEY), assistant.model_name(), ModelSource()
+    messages = [{"role": "user", "content": "I'm 40 and I have $100,000 to invest. Just build me something sensible."}]
+    reply = assistant.run_turn(client, name, messages, source)
+    assert model.is_complete(session["intake"]), json.dumps(session["intake"], default=str)
+    assert "get_portfolio" in tools_called(messages, 1), f"No portfolio:\n{reply}"

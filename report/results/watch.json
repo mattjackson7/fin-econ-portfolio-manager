@@ -2,8 +2,8 @@
   "run_on": "2026-12-07",
   "market": {
     "as_of": "2026-12-07",
-    "fall_from_1y_high": -0.0762,
-    "return_1m": -0.0212
+    "fall_from_1y_high": -0.0746,
+    "return_1m": -0.0195
   },
   "rates": {
     "quarter": "2026-09-30",
@@ -16,7 +16,7 @@
     {
       "client": "Young professional",
       "due": null,
-      "fall_since_last_review": 0.0507,
+      "fall_since_last_review": 0.0527,
       "last_review": "2026-11-23",
       "rule_move_since_last_review": 0.0,
       "trading_days_to_next_quarterly_review": 53
@@ -24,7 +24,7 @@
     {
       "client": "Near-retiree",
       "due": null,
-      "fall_since_last_review": -0.0228,
+      "fall_since_last_review": -0.0197,
       "last_review": "2026-10-07",
       "rule_move_since_last_review": 0.18,
       "trading_days_to_next_quarterly_review": 20
@@ -32,7 +32,7 @@
     {
       "client": "ESG-focused investor",
       "due": null,
-      "fall_since_last_review": -0.0408,
+      "fall_since_last_review": -0.0398,
       "last_review": "2026-10-07",
       "rule_move_since_last_review": 0.18,
       "trading_days_to_next_quarterly_review": 20
@@ -40,7 +40,7 @@
     {
       "client": "Regional pension plan",
       "due": null,
-      "fall_since_last_review": -0.0217,
+      "fall_since_last_review": -0.021,
       "last_review": "2026-10-07",
       "rule_move_since_last_review": 0.18,
       "trading_days_to_next_quarterly_review": 20
@@ -48,7 +48,7 @@
     {
       "client": "University endowment",
       "due": null,
-      "fall_since_last_review": 0.044,
+      "fall_since_last_review": 0.0451,
       "last_review": "2026-11-23",
       "rule_move_since_last_review": 0.0,
       "trading_days_to_next_quarterly_review": 53

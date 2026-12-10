@@ -2,15 +2,26 @@
 
 ## Files
 
-| File | What it is | Edited by |
+| File | What it is | Public? |
 | --- | --- | --- |
-| `ETF data.csv` | Fund data exported from Bloomberg (one row per ETF) | Hand / Bloomberg export |
-| `universe_overrides.csv` | Corrections to individual funds (e.g. real-estate funds moved to `real_assets`) | Hand |
-| `universe.csv` | The fund list the models use. **Generated: do not edit by hand.** | `build_universe.py` |
-| `macro.csv` | U.S. macro series from FRED, one value per quarter (link to the Fed project). **Generated: do not edit by hand.** | `load_macro.py` |
-| `prices.csv` | Adjusted daily prices from Yahoo Finance. **Generated: do not edit by hand.** | `load_prices.py` |
-| `factors.csv` | Daily market series from FRED: broad dollar index, WTI oil, bitcoin, high-yield spread (scenarios and currency exposure). **Generated: do not edit by hand.** | `load_factors.py` |
-| `fund_links.csv` | Each fund's official fact page at its issuer, with the date and way it was checked | Hand (check each link loads and names the fund) |
+| `funds.csv` | The fund list: ticker, name, asset class. **Edit this to add or remove funds.** | yes |
+| `fund_info.csv` | Fund size, expense ratio, inception date, from Yahoo Finance (`load_fund_info.py`) | yes |
+| `universe_overrides.csv` | Corrections to individual funds (e.g. real-estate funds moved to `real_assets`) | yes |
+| `universe.csv` | The fund list the models use, built from the above. **Generated: do not edit by hand.** | yes |
+| `prices.csv`, `macro.csv`, `factors.csv` | Prices (Yahoo), U.S. macro data and market factors (FRED). **Generated.** | yes |
+| `fed_project/` | Pinned copy of the Fed project's rule parameters and history | yes |
+| `private/` | **Bloomberg exports. Never committed** (git-ignored) | **no** |
+
+## Bloomberg data stay private
+
+The repo is public, and Bloomberg's terms don't allow redistributing its data, so nothing from Bloomberg is committed. The public files above come from Yahoo Finance and FRED. Bloomberg adds three fields the public build doesn't have: ESG scores (used by the ESG rule), Morningstar ratings and bid-ask spreads (shown only). The models pick them up from either:
+
+1. a Bloomberg export (same columns as before) saved in `data/private/`, which git ignores; or
+2. the secret `BLOOMBERG_FUND_DATA`: the export, base64-encoded. Make it in a terminal with `base64 -w0 data/private/bloomberg_etf_data.csv`, copy the output, and add it on GitHub as **both** a Codespaces secret (Settings → Secrets and variables → Codespaces) and an Actions secret (same page, Actions tab). Teammates' Codespaces then get the real ESG scores automatically (after a restart), and so does the weekly job.
+
+Without either (e.g. a public visitor), ESG scores are a stated proxy: ESG-labelled funds (by name) 85, all others 70, so "prefer ESG" means about a third and "require" about two thirds in ESG-labelled funds. `load_universe()` marks which one is in use in the column `esg_source`.
+
+**Older versions of the repo still contain the original Bloomberg file in their history.** Removing it from history needs a history rewrite (see the project lead).
 
 ## Updating everything
 
@@ -18,7 +29,7 @@
 
 ## Adding or changing funds
 
-1. Add rows to `ETF data.csv`, or save a new Bloomberg export with the **same column headers** anywhere in `data/`. Every CSV in `data/` with an `ETF Ticker` column is read. If a ticker appears in two files, the file later in alphabetical order wins.
+1. Add a row to `funds.csv` (ticker, name, asset class: Equity, Fixed Income, Commodity or Alternative). If you have Bloomberg data for it, add it to the private export too.
 2. Rebuild the fund list, then download prices for the new funds only. Run from the project folder in the Codespace terminal (Terminal > New Terminal):
 
    ```

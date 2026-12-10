@@ -21,6 +21,9 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # Bloomberg's ESG scores and ratings (private: base64 of the export, see data/README.md)
+      BLOOMBERG_FUND_DATA: ${{ secrets.BLOOMBERG_FUND_DATA }}
     steps:
       - uses: actions/checkout@v4
 

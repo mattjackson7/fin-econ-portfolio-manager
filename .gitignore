@@ -6,6 +6,10 @@ venv/
 .pytest_cache/
 .ipynb_checkpoints/
 
+# Bloomberg data: its terms don't allow redistribution, so it never goes in this public repo.
+# Keep exports in data/private/ or in the BLOOMBERG_FUND_DATA secret (see data/README.md).
+data/private/
+
 # Secrets (never commit keys)
 .env
 .streamlit/secrets.toml

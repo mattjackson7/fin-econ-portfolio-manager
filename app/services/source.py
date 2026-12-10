@@ -16,6 +16,7 @@ import pandas as pd
 
 from services.contracts import (
     Assessment,
+    DecisionTrail,
     EfficientFrontier,
     Exposure,
     FundDetail,
@@ -66,6 +67,8 @@ class PortfolioSource(Protocol):
     def stress_tests(self) -> pd.DataFrame | None: ...  # evaluate.crisis_table
     def rate_sensitivity(self) -> pd.DataFrame | None: ...  # macro.scenario_impact
     def assessment(self) -> Assessment | None: ...
+    def decision_trail(self) -> DecisionTrail | None: ...  # why the target is what it is, and what changed
+    def problem(self) -> str | None: ...  # why no portfolio could be built from complete answers, if so
 
 
 class NotConnected:
@@ -92,6 +95,8 @@ class NotConnected:
     def stress_tests(self): return None
     def rate_sensitivity(self): return None
     def assessment(self): return None
+    def decision_trail(self): return None
+    def problem(self): return None
 
 
 def get_source() -> PortfolioSource:

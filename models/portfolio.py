@@ -13,7 +13,7 @@ from scipy.optimize import linprog
 
 from models.estimation import covariance, equilibrium_returns, expected_returns, reference_weights
 from models.optimizer import mean_variance
-from models.spec import MARKET_RISK_AVERSION, PortfolioSpec
+from models.spec import MARKET_RISK_AVERSION, PortfolioSpec, step
 from models.universe import load_universe  # noqa: F401  (re-exported for convenience)
 
 # The reference portfolio: a standard balanced mix. A client with the market's risk
@@ -70,6 +70,30 @@ class PortfolioResult:
     weights: pd.Series  # by ticker, sums to 1, only funds with weight > 0
     expected_returns: pd.Series  # annual, the equilibrium estimates used
     explanation: list[str]  # spec.reasons, then which limits shaped the result
+    trace: list = field(default_factory=list)  # spec.trace, then the optimizer's step (see optimizer_step)
+    unused: list = field(default_factory=list)  # answers that don't change the mix, and why (spec.unused)
+
+
+BUCKET_WORDS = (("equity", "stocks"), ("bonds", "bonds"), ("real_assets", "real assets"), ("crypto", "crypto"))
+
+
+def mix_words(mix) -> str:
+    """Takes {bucket: share}; returns "85% stocks · 4% bonds · 11% real assets" (buckets held only)."""
+    return " · ".join(f"{mix.get(b, 0):.0%} {w}" for b, w in BUCKET_WORDS if mix.get(b, 0) >= 0.005)
+
+
+def optimizer_step(weights: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec, limits: list[str],
+                   n_eligible: int) -> dict:
+    """Takes the final weights, the funds held, the spec, explain_limits' sentences and how many funds
+    the client could hold; returns the last step of the decision trace: what the optimizer did."""
+    mix = weights.groupby(funds["bucket"].reindex(weights.index)).sum()
+    return step(
+        "optimizer", "The optimizer's choice", mix_words(mix),
+        f"Out of {n_eligible} eligible ETFs, mean-variance optimization picks the {len(weights)}-fund mix with the "
+        "best expected return for the risk level, within every limit above. Expected returns are equilibrium "
+        "returns (the ones that make a standard 60/34/5/1 mix optimal, so recent winners aren't chased); risk is "
+        "estimated from the last two years of daily returns with Ledoit-Wolf shrinkage. " + " ".join(limits),
+        f"maximize  expected return − λ/2 × variance  (λ = {spec.risk_aversion:.2f}), fully invested, no short sales")
 
 
 def eligible_funds(universe: pd.DataFrame, spec: PortfolioSpec, available, skip_duplicates: bool = True) -> pd.DataFrame:
@@ -191,7 +215,7 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
         raise ValueError(f"Unknown expected_returns setting {settings.expected_returns!r}")
 
     weights = _optimize(funds, mu, cov, hedge, spec, start_weights)
-    notes = []
+    n_eligible, notes = len(funds), []
     for _ in range(MAX_PRUNE_ROUNDS):
         small = weights.index[weights < settings.min_position]
         if len(small) == 0:
@@ -206,9 +230,12 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
     weights = weights[weights > TOL]
     weights /= weights.sum()
     avg_esg = float(funds["esg"].reindex(weights.index) @ weights)
-    explanation = list(spec.reasons) + explain_limits(weights, funds, spec) + notes
+    limits = explain_limits(weights, funds, spec)
+    explanation = list(spec.reasons) + limits + notes
     explanation.append(f"Average ESG score of the portfolio: {avg_esg:.1f} out of 100.")
-    return PortfolioResult(weights, mu[weights.index], explanation)
+    trace = list(spec.trace) or [step(f"rule-{i}", "Rule", "", r) for i, r in enumerate(spec.reasons)]
+    trace.append(optimizer_step(weights, funds, spec, limits + notes, n_eligible))
+    return PortfolioResult(weights, mu[weights.index], explanation, trace, list(spec.unused))
 
 
 def _optimize(funds, mu, cov, hedge, spec, x0=None) -> pd.Series:

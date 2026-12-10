@@ -5,8 +5,10 @@
 name: Update data and check for shocks
 
 on:
-  schedule:
-    - cron: "0 12 * * 1"  # Mondays, 12:00 UTC (7 am Eastern)
+  # Weekly schedule paused for the class demo, so the data (and every client's portfolio) stays exactly
+  # as rehearsed. Put these two lines back after the presentation:
+  # schedule:
+  #   - cron: "0 12 * * 1"  # Mondays, 12:00 UTC (7 am Eastern)
   workflow_dispatch: {}
 
 permissions:

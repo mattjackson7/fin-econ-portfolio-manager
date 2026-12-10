@@ -55,8 +55,11 @@ ui.gap(8)
 
 assessment = source.assessment()
 missing = profile.missing_required()
+problem = source.problem()
 if assessment:
-    headline, detail, action, target = assessment.headline, assessment.detail, "View full analysis", "research"
+    headline, detail, action, target = assessment.headline, None, "See why", "portfolio"
+elif problem:
+    headline, detail, action, target = "No portfolio meets all of these answers.", problem, "Adjust your limits", "settings"
 elif missing:
     headline = "Your investor profile comes first."
     detail = ("Your age, investable assets, goals and five risk questions are needed "

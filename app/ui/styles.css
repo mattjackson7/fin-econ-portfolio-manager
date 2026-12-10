@@ -359,3 +359,31 @@ table.data.pairs tbody tr:hover { background: transparent; }
 .fund-ticker { font: 500 12px/1 var(--sans); letter-spacing: .24em; color: var(--ink-3); margin: 0 0 6px; }
 .stApp h2.fund-name { font: 400 30px/1.15 var(--serif); letter-spacing: -.01em; color: var(--ink); margin: 0 0 16px; padding: 0; }
 [class*="st-key-fund-"] button .stMarkdownEllipsis, [class*="st-key-fund-"] button p { overflow: visible; text-overflow: clip; white-space: nowrap; }
+
+/* ---- Why this portfolio: the decision trail and what changed ---- */
+.trail { list-style: none; margin: 0; padding: 0; counter-reset: none; }
+.trail-step { display: flex; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.trail-step:last-child { border-bottom: 0; }
+.trail-n { flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--forest); color: var(--canvas);
+  font: 500 13px/28px var(--sans); text-align: center; }
+.trail-step:last-child .trail-n { background: var(--forest-deep); }
+.trail-body { flex: 1 1 auto; min-width: 0; }
+.trail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.trail-title { font: 500 15.5px/1.35 var(--sans); color: var(--ink); }
+.trail-value { font: 400 20px/1.2 var(--serif); color: var(--forest); font-variant-numeric: lining-nums tabular-nums;
+  text-align: right; }
+.trail-detail { font: 400 14.5px/1.55 var(--sans); color: var(--ink-2); margin: 6px 0 0; max-width: 78ch; }
+.trail-formula { font: 400 12.5px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-3); margin: 6px 0 0; }
+.change-card { border: 1px solid var(--forest); border-radius: var(--radius-md, 10px); padding: 18px 22px;
+  background: var(--surface); margin-bottom: 18px; }
+.change-mix { display: flex; gap: 36px; flex-wrap: wrap; margin: 14px 0 6px; }
+.change-mix-row { display: flex; gap: 10px; align-items: baseline; font: 400 15px/1.3 var(--sans); color: var(--ink-2); }
+.change-from { font: 400 22px/1 var(--serif); color: var(--ink-3); }
+.change-arrow { color: var(--ink-3); }
+.change-to { font: 400 26px/1 var(--serif); color: var(--forest); }
+.change-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.change-list li { padding: 10px 0; border-top: 1px solid var(--rule); }
+.change-step { font: 500 14.5px/1.4 var(--sans); color: var(--ink); margin-right: 12px; }
+.change-values { font: 400 15px/1.4 var(--sans); color: var(--forest); font-variant-numeric: tabular-nums; }
+.change-list p { margin: 4px 0 0; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3); max-width: 78ch; }
+.unused { margin: 6px 0 0; padding-left: 18px; font: 400 13.5px/1.55 var(--sans); color: var(--ink-3); }

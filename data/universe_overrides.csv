@@ -4,3 +4,6 @@ SCHH,bucket,real_assets,Real estate: grouped with gold and commodities as a real
 REM,bucket,real_assets,Real estate (mortgage REITs): grouped with real assets
 BIL,duplicate_of,SHV,T-bill fund: same investment as SHV (correlation misses it because daily moves are tiny)
 SGOV,duplicate_of,SHV,T-bill fund: same investment as SHV (correlation misses it because daily moves are tiny)
+BND,duplicate_of,AGG,Total U.S. bond market: tracks the same index as AGG (daily correlation 0.995 over the last two years)
+SCHZ,duplicate_of,AGG,Total U.S. bond market: tracks the same index as AGG
+JNK,duplicate_of,HYG,U.S. high-yield bonds: same investment as HYG (daily correlation 0.993 over the last two years)

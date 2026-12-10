@@ -155,7 +155,8 @@ def reset() -> None:
     """Forgets everything: the client's answers, the chat and preferences, in this session and
     in the browser (the next save writes an empty setup)."""
     widgets = [k for k in st.session_state if isinstance(k, str) and k.startswith(("set-", "words-", "scenario-", "opt-"))]
-    for k in (INTAKE, MESSAGES, *PREF_KEYS, "client_intake_errors", "assistant_reply_audio", *widgets):
+    for k in (INTAKE, MESSAGES, *PREF_KEYS, "client_intake_errors", "assistant_reply_audio",
+              "trail_seen", "trail_previous", "demo_step", *widgets):
         st.session_state.pop(k, None)
     # Widgets keep their last value in the browser; new keys make them start empty.
     st.session_state["widget_generation"] = st.session_state.get("widget_generation", 0) + 1

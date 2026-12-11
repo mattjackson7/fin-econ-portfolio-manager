@@ -3,6 +3,7 @@ why the model chose this portfolio (the chain of decisions from the client's ans
 since the last one."""
 import streamlit as st
 
+from models.portfolio import whole_percents
 from services.contracts import PERIODS
 from services.source import get_source
 from ui import charts
@@ -82,7 +83,8 @@ else:
         before = {s.label: s.weight for s in trail.mix_before}
         after = {s.label: s.weight for s in trail.mix}
         names = [b for b in ("equity", "bonds", "real_assets", "crypto") if before.get(b, 0) or after.get(b, 0)]
-        ui.changes([(fmt.label(b), fmt.pct(before.get(b, 0.0), 0), fmt.pct(after.get(b, 0.0), 0)) for b in names],
+        was, now = whole_percents(before), whole_percents(after)  # each adds up to 100
+        ui.changes([(fmt.label(b), f"{was.get(b, 0)}%", f"{now.get(b, 0)}%") for b in names],
                    [(c.step, c.before or "not applied", c.after or "no longer applies", "") for c in trail.changes])
     head, toggle = st.columns([3, 1], vertical_alignment="bottom")
     with head:

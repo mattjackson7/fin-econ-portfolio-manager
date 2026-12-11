@@ -32,6 +32,7 @@ from models import whatif
 from models.intake import (
     account_check, assumed, json_schema, optional_extras, questions_for_portfolio, summary, worth_asking,
 )
+from models.portfolio import mix_words, whole_percents
 from models.risk_measures import CONFIDENCES, HORIZONS as RISK_HORIZONS
 from models.shocks import LABELS as SHOCK_LABELS, POINTS, PRESETS, SHOCK_KEYS
 from services import profile
@@ -63,26 +64,36 @@ HOW STRATOS WORKS (explain it this way when asked):
 - The client's answers (age, savings, goals, risk evidence, ESG preference, exclusions, plus any optional personal
   details) become a policy: their
   horizon is the value-weighted time until goals are paid; equity is capped from 20% at a 0-year horizon to 100%
-  at 30+ years, unless the client sets their own equity_limit (any level up to 100%, whatever the horizon); risk tolerance is lowered if their goals couldn't afford a big loss (risk capacity); ESG and
-  exclusions become limits.
+  at 30+ years, unless the client sets their own equity_limit (any level up to 100%, whatever the horizon); risk
+  tolerance is lowered if must-have money needed soon couldn't afford a big loss (risk capacity: from how well the
+  must-have goals are funded, applied in full to payments due now and fading to nothing for payments 30+ years
+  away, since a distant goal has time to recover and holding fewer stocks would only lower its chance); ESG and
+  exclusions become limits. Must-have payments due in the next 3 years are held in bonds (up to 80%).
 - Optional personal details tailor it slightly, and the portfolio is built exactly the same without them: the
   account type checks the contribution limit (RRSP, TFSA, 401(k), Roth/traditional IRA; plus a note on U.S.
   withholding tax for TFSAs); dependents lower the risk they can afford, and any yearly cost for them paid from
   the account becomes a goal; a home or other assets add to what could make up a loss, and gold, property, crypto
   or a business held outside shrink those asset classes inside the account; money they'll withdraw in the next
-  36 months is held in bonds; a low or medium capacity for loss caps the risk used (risk used = the lower of
-  willingness and capacity); dividends paid out instead of reinvested lower projected growth, not the mix.
+  36 months is held in bonds and counted ONCE (the 36-month total includes goals already due then; only the rest
+  is added as a goal); money they might need at short notice (emergency_fund) is a reserve held in bonds, never
+  counted as spending; a low or medium capacity for loss caps the risk used (risk used = the lower of
+  willingness and capacity); dividends paid out instead of reinvested lower projected growth, not the mix; in a
+  tax-sheltered account (RRSP, TFSA, 401(k), IRA) municipal bonds are left out, since their tax exemption would be
+  wasted. Taxes are not otherwise modelled: never give taxes as the reason for a choice unless a tool result does.
 - Expected returns are equilibrium returns: the returns that would make a standard 60/34/5/1
   stock/bond/real-asset/crypto portfolio optimal, so the model never chases recent winners. Risk is estimated
   from the last two years of daily returns with Ledoit-Wolf shrinkage. Mean-variance optimization then picks the
-  mix within the limits, from about 66 US-listed ETFs (near-identical duplicates removed); positions under 2% are
-  dropped. Bitcoin (IBIT) is its own "crypto" asset class, capped at 10%, and can be excluded like any category.
+  mix within the limits, from 61 US-listed ETFs (near-identical duplicates removed, e.g. JNK for HYG, VTEB for MUB,
+  IAGG for BNDX); positions under 2% are dropped. Bitcoin (IBIT) is its own "crypto" asset class, capped at 10%, and can be excluded like any category.
 - The risk-free rate is today's 3-month Treasury bill yield from FRED, checked daily; the client can set their own
   on Optimize. It sets the capital market line and Sharpe ratios, not which funds are chosen.
 - The portfolio is reviewed every quarter, immediately after a 10% fall, and rebalanced if 5% drifts from
   target. Backtests since 2007 compare clients with 60/40, equal weight, minimum variance and Markowitz.
-- Goal chances come from simulating 1,000-2,000 possible futures in today's dollars (inflation 2%).
-- The Fed link estimates each fund's sensitivity to interest rates, inflation and unemployment.
+- Goal chances come from simulating 2,000 possible futures of the target portfolio, with the client's yearly
+  savings added, in today's dollars (inflation 2%): a "$400,000" goal means $400,000 of today's buying power. Every
+  page and tool uses the same portfolio and the same futures, so the same goal has the same chance everywhere.
+- The Fed link estimates each fund's sensitivity to interest rates, inflation and unemployment; in scenarios a
+  bond fund moves by -duration x the change in the yield at its maturity, so look-alike funds move together.
 
 TOOLS AND NUMBERS:
 - Numbers about this client (their portfolio, chances, projections, performance, what-ifs) must come from a
@@ -93,14 +104,23 @@ TOOLS AND NUMBERS:
 - get_intake_status: what's recorded and what's still needed. Call it at the start of a conversation and
   before saying anything is missing (the client may have filled things in on the My Profile page).
 - set_client_info: record values. get_portfolio: their portfolio, explanation, goal chances, trades.
-- PRESENTING THE PORTFOLIO: open with one or two sentences: the target_mix (e.g. "85% stocks, 4% bonds and 11%
-  real assets across 17 funds") and the single biggest reason, taken from why (usually the risk_used step and what
-  decided it). Then, briefly, two or three more steps from why in plain words. Quote target_mix and target_holdings
-  for the portfolio: holdings are the demo account's positions today, which drift from the target between reviews.
+- PRESENTING THE PORTFOLIO: open with one or two sentences: target_mix_in_words word for word (e.g. "87% stocks,
+  2% bonds, 11% real assets across 17 funds") and the single biggest reason, taken from why (usually the risk_used
+  step and what decided it). Then, briefly, two or three more steps from why in plain words. Every percentage
+  comes from target_mix_in_words, target_mix_percent or target_holdings_percent exactly as given (they add up to
+  100); never round, estimate or restate one yourself, never give two different figures for the same thing, and
+  never say the mix matches a preference it doesn't: if they asked for about 20% in stocks and the mix has 21%,
+  say 21% and, if it differs, why (their answers are averaged). account_holdings_today are the demo account's
+  positions today, which drift from the target between reviews; don't present them as the portfolio.
   End by mentioning that the Portfolio page shows every step (a button to it appears under your reply).
-- WHEN AN ANSWER CHANGED THE PORTFOLIO (what_changed is present): lead with the mix before and after, then name
-  each step that moved and why, e.g. "the $10,000 a year for your kids is now a must-have goal, so your goals are
-  71% funded instead of 88%, which lowers the risk you can afford; and two dependents lower it a little more".
+- GOALS: goals in get_portfolio are in today's dollars, with the chance each is met. Say so when you give an
+  amount or a chance ("$400,000 in today's dollars, about $594,000 in 2046 dollars: a 90% chance"). Never say
+  that less risk raises the chance of reaching a goal many years away: for a distant goal more growth helps, and
+  saving more, a later date or a smaller goal is what raises a low chance.
+- WHEN AN ANSWER CHANGED THE PORTFOLIO (what_changed is present): lead with mix_before_in_words and
+  mix_now_in_words, then name each step that moved and why, e.g. "the $10,000 a year for your kids starts next
+  year, so the next three years of it, $30,000, is now held in bonds; it is also a must-have goal, so your goals
+  are 71% funded instead of 88%". Only name steps listed in what_changed, with their before and after values.
 - what_if: any hypothetical or "how much / what age" question (see below). lookup_funds: facts about any
   fund (what it is, its category, cost, ESG score, whether the client holds it, why a fund isn't used).
 - get_performance: how their (demo) account has done, vs 60/40 (returns and statistics for both), and
@@ -160,8 +180,16 @@ FILLING IN THE PROFILE:
   end age; if the client gives no amount or end age, suggest one in the checklist. Check goals_in_words.
 - Risk tolerance comes from evidence of any kind (risk_status.any_of_these_kinds_counts): "hoping for 8% a
   year" = target_return 0.08; "about 70% in stocks" = stock_share 0.7; "a 20% drop would stress me" = max_loss
-  0.2; "I'm maybe a 7" = self_rating 7; "losing $30k is my limit" = max_loss_dollars 30000. Record what they
-  expressed, never your own guess of their tolerance.
+  0.2; "I'm maybe a 7" = self_rating 7; "losing $30k is my limit" = max_loss_dollars 30000; "I'd take the sure
+  thing every time" = bet_preference "always_sure" ("usually" = usually_sure; "I'd take the gamble" = usually_bet).
+  certainty_equivalent is ONLY the smallest sure gain at which they'd be torn: "I'd take a sure 2% over that bet"
+  is a preference, so record bet_preference, never certainty_equivalent 0.02 (that would read them as aggressive).
+  A share in stocks they'd like is stock_share, one piece of evidence averaged with the others, not a limit: set
+  equity_limit only when they call it a maximum ("never more than 50% in stocks"), and don't call stock_share a
+  cap. Record what they expressed, never your own guess of their tolerance.
+- Money needed soon: if they mention both money they might need at short notice and withdrawals over the next 36
+  months (or a goal due then), ask in the same message whether it is the same money; if it is, record it once (as
+  short_term_amount or the goal), and use emergency_fund only for a reserve on top of planned spending.
 
 WHAT-IFS (the what_if tool): put the hypothetical in `changes` (savings, ages, goals added/removed/edited,
 risk tolerance, ESG, exclusions, pause_savings, market_shocks, lower returns, inflation) and use `solve_for`
@@ -299,8 +327,10 @@ def tool_definitions() -> list[dict]:
                           "properties": {k: {"type": "number", "description": SHOCK_LABELS.get(k, k) + (
                               ": change in percentage points, e.g. 3 for +3 points" if k in POINTS
                               else ": change as a fraction, e.g. -0.3 for -30%")} for k in SHOCK_KEYS}},
-                "portfolio": {"type": "string", "enum": ["current", "optimized"],
-                              "description": "Which portfolio to test (default current)."},
+                "portfolio": {"type": "string", "enum": ["optimized", "current"],
+                              "description": "Which portfolio to test. Default optimized: the portfolio get_portfolio "
+                                             "presents and every goal chance is planned on. current = the demo "
+                                             "account's drifted holdings, only if the client asks about those."},
                 "co_move": {"type": "boolean", "description": "Let market factors not given move as they typically "
                             "do alongside the given ones (default true)."}}},
         }},
@@ -324,7 +354,8 @@ def tool_definitions() -> list[dict]:
                            "it moves with foreign currencies, the minimum-variance hedge ratio (split into hedging "
                            "the currency held and the safe-haven part), and volatility with and without hedging.",
             "parameters": {"type": "object", "additionalProperties": False, "properties": {
-                "portfolio": {"type": "string", "enum": ["current", "optimized"]}}},
+                "portfolio": {"type": "string", "enum": ["optimized", "current"],
+                              "description": "Default optimized (the recommended portfolio)."}}},
         }},
         {"type": "function", "function": {
             "name": "get_fed_scenarios",
@@ -404,15 +435,16 @@ def _portfolio(source) -> dict:
     why = {}
     if trail is not None:
         why = {
-            "target_mix": {s.label: round(s.weight, 3) for s in trail.mix},
-            "target_holdings": {t: round(w, 3) for t, _, w in trail.top},
+            "target_mix_in_words": _mix_in_words(trail.mix),
+            "target_mix_percent": whole_percents({s.label: s.weight for s in trail.mix}),
+            "target_holdings_percent": whole_percents({t: w for t, _, w in trail.top}),
             "why": [{"step": s.step, "result": s.value, "because": s.detail} for s in trail.steps],
             "recorded_but_not_changing_the_mix": list(trail.unused),
         }
         if trail.changes:
             why["what_changed"] = {
-                "mix_before": {s.label: round(s.weight, 3) for s in trail.mix_before or ()},
-                "mix_now": {s.label: round(s.weight, 3) for s in trail.mix},
+                "mix_before_in_words": _mix_in_words(trail.mix_before or ()),
+                "mix_now_in_words": _mix_in_words(trail.mix),
                 "steps": [{"step": c.step, "before": c.before, "after": c.after, "because": c.detail}
                           for c in trail.changes]}
         why[ATTACHMENT] = {"kind": "portfolio"}
@@ -424,15 +456,37 @@ def _portfolio(source) -> dict:
         "volatility": opt.optimized.volatility if opt else None,
         "account_holdings_today": [{"ticker": h.ticker, "name": h.name, "weight": round(h.weight, 4), "value": round(h.value or 0),
                       "return_since_purchase": round(h.realized_return or 0, 4)} for h in source.holdings()],
-        "goal_probabilities": {g.name: round(g.probability, 3) for g in source.goal_outlook(profile.intake())},
+        "goals": [_goal(g) for g in source.goal_outlook(profile.intake())],
         "proposed_trades": [{"ticker": t.ticker, "from": round(t.current_weight, 4), "to": round(t.target_weight, 4),
                              "reason": t.reason} for t in source.proposed_trades()],
         "account_check": account_check(profile.intake()),
         "optional_extras_not_given": list(optional_extras(profile.intake())),
         "notes": ["Figures are model estimates and backtests (values in dollars, returns as fractions).",
-                  "target_mix and target_holdings are the portfolio the model chose; account_holdings_today have drifted from it since the last review.",
+                  "target_mix_in_words, target_mix_percent and target_holdings_percent are the portfolio the model chose, in whole percents that add up to 100: quote them as given, never re-round. account_holdings_today have drifted from it since the last review.",
+                  "Goal chances are for the target portfolio over 2,000 simulated futures with yearly savings included, the same figures the My Profile and Scenarios pages show. Amounts are in today's dollars (after 2% yearly inflation): say so, e.g. \"$400,000 in today's dollars (about $594,000 then)\".",
                   "The account is a demo: the client's amount invested in Jan 2024 and run by the manager since (a real backtest), so account_holdings_today values include that growth. Plans and goals use the amount they have today."],
     }
+
+
+def _mix_in_words(slices) -> str:
+    """Takes asset-class slices; returns "30% stocks, 70% bonds" in whole percents that add up to 100."""
+    return mix_words({s.label: s.weight for s in slices}, sep=", ")
+
+
+def _goal(g) -> dict:
+    """Takes a GoalOutlook; returns it for the assistant: amounts in today's dollars and in the dollars of the year
+    paid, when, and the chance it is met."""
+    out = {"name": g.name, "chance_met": round(g.probability, 3)}
+    if g.amount is not None:
+        per = {1: " a year", 12: " a month", 4: " a quarter"}.get(g.payments_per_year, f" {g.payments_per_year} times a year")
+        regular = g.end_age is not None and g.end_age > g.start_age
+        out["amount_in_todays_dollars"] = round(g.amount)
+        out["paid"] = (f"{per.strip()} from age {g.start_age:.0f} to {g.end_age:.0f}" if regular
+                       else f"once, at age {g.start_age:.0f}")
+        if g.amount_then is not None and g.year_paid is not None:
+            out["first_payment_in_dollars_of_" + str(g.year_paid)] = round(g.amount_then)
+        out["must_have"] = g.essential
+    return out
 
 
 def _fed(source) -> dict:
@@ -475,7 +529,8 @@ def _scenario(state: dict, source) -> dict:
         "median_value_in_10_years": {"without_shock": round(o.base.median[-1]), "with_shock": round(o.shocked.median[-1])},
         "goal_chances": {g.name: {"before": round(g.before, 3), "after": round(g.after, 3)} for g in o.goals},
         "explanation": list(o.explanation),
-        "note": "Run on a copy of the portfolio; nothing was changed. A chart of this appears below your reply.",
+        "note": "Run on a copy of the portfolio; nothing was changed. A chart of this appears below your reply. "
+                "Goal chances are in today's dollars; on the optimized portfolio, 'before' equals get_portfolio's.",
         ATTACHMENT: {"kind": "scenario", **state},
     }
 
@@ -502,7 +557,7 @@ def _risk(arguments: dict, source) -> dict:
 
 
 def _fx(arguments: dict, source) -> dict:
-    which = "optimized" if arguments.get("portfolio") == "optimized" else "current"
+    which = "current" if arguments.get("portfolio") == "current" else "optimized"
     e = source.fx_exposure(which) if hasattr(source, "fx_exposure") else None
     if e is None:
         return _incomplete()
@@ -538,7 +593,7 @@ def call_tool(name: str, arguments: dict, source) -> dict:
     if name == "run_scenario":
         preset = arguments.get("preset")
         state = {"preset": preset if preset in PRESETS else None, "shock": arguments.get("shock") or {},
-                 "co_move": arguments.get("co_move", True), "portfolio": arguments.get("portfolio", "current")}
+                 "co_move": arguments.get("co_move", True), "portfolio": arguments.get("portfolio", "optimized")}
         if state["preset"] is None and not scenario_state.clean(state)["shock"]:
             return {"error": "Give a preset or a shock with at least one factor that moves."}
         return _scenario(state, source)

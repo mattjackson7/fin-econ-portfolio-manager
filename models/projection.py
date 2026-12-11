@@ -29,6 +29,13 @@ def real_return(nominal: float, inflation: float = INFLATION_ASSUMPTION) -> floa
     return (1 + nominal) / (1 + inflation) - 1
 
 
+def nominal_amount(amount: float, years: float, inflation: float = INFLATION_ASSUMPTION) -> float:
+    """Takes an amount in today's dollars and how many years from now it is paid; returns the same buying
+    power in the dollars of that year (e.g. $400,000 in 20 years at 2% inflation is about $594,000).
+    Goals are simulated in today's dollars, so this is only for saying what a goal means in future dollars."""
+    return float(amount) * (1 + inflation) ** max(float(years), 0.0)
+
+
 @dataclass
 class Simulation:
     values: np.ndarray  # paths x (years + 1): value at the end of each year, today first

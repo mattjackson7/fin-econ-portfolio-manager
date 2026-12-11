@@ -35,7 +35,6 @@ TOL = 1e-4  # how close to a limit counts as "at the limit" when explaining
 # Positions smaller than this are dropped and the portfolio is re-optimized over the rest,
 # so clients hold a manageable number of funds. 0 turns it off.
 MIN_POSITION = 0.02
-MAX_PRUNE_ROUNDS = 5
 
 
 @dataclass
@@ -77,9 +76,28 @@ class PortfolioResult:
 BUCKET_WORDS = (("equity", "stocks"), ("bonds", "bonds"), ("real_assets", "real assets"), ("crypto", "crypto"))
 
 
-def mix_words(mix) -> str:
-    """Takes {bucket: share}; returns "85% stocks · 4% bonds · 11% real assets" (buckets held only)."""
-    return " · ".join(f"{mix.get(b, 0):.0%} {w}" for b, w in BUCKET_WORDS if mix.get(b, 0) >= 0.005)
+def whole_percents(shares) -> dict:
+    """Takes {name: share} (fractions summing to 1); returns {name: whole percent} that add up to exactly 100,
+    by the largest-remainder method: every share is rounded down, then the points still missing go to the
+    shares with the largest remainders. Plain rounding can give 99% or 101% (29.6% + 70.4% -> 30% + 70% is fine,
+    but 33.4% x 3 -> 99%), so every percentage shown for one portfolio comes from here."""
+    shares = {k: max(float(v), 0.0) for k, v in dict(shares).items()}
+    total = sum(shares.values())
+    if total <= 0:
+        return {k: 0 for k in shares}
+    exact = {k: 100 * v / total for k, v in shares.items()}
+    out = {k: int(x) for k, x in exact.items()}
+    by_remainder = sorted(exact, key=lambda k: (exact[k] - out[k], exact[k]), reverse=True)
+    for k in by_remainder[: 100 - sum(out.values())]:
+        out[k] += 1
+    return out
+
+
+def mix_words(mix, sep: str = " · ") -> str:
+    """Takes {bucket: share}; returns "85% stocks · 4% bonds · 11% real assets" (buckets held only), in whole
+    percents that add up to 100 (whole_percents)."""
+    pct = whole_percents({b: mix.get(b, 0) for b, _ in BUCKET_WORDS})
+    return sep.join(f"{pct[b]}% {w}" for b, w in BUCKET_WORDS if pct[b] > 0)
 
 
 def optimizer_step(weights: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec, limits: list[str],
@@ -169,12 +187,12 @@ def explain_limits(w: pd.Series, funds: pd.DataFrame, spec: PortfolioSpec, cov: 
     if max_variance is not None and cov is not None:
         c = cov.loc[funds.index, funds.index]
         if float(w @ c @ w) >= max_variance * 0.995:
-            notes.append(f"Total risk is at its budget: a {spec.risk_budget:.0%} stock / "
-                         f"{1 - spec.risk_budget:.0%} bond mix's volatility ({max_variance ** 0.5:.1%}).")
+            notes.append(f"Total risk is at its budget: the volatility of a plain {spec.risk_budget:.0%} stock / "
+                         f"{1 - spec.risk_budget:.0%} bond mix ({max_variance ** 0.5:.1%}).")
     for bucket, (lo, hi) in spec.bucket_bounds.items():
         share = w[funds.index[funds["bucket"] == bucket]].sum()
         if hi < 1 and share >= hi - TOL:
-            notes.append(f"{bucket} is at its {hi:.0%} maximum; the client would otherwise hold more.")
+            notes.append(f"{bucket} is at its {hi:.0%} maximum (at this risk level the optimizer would hold more; the maximum decides).")
         elif lo > 0 and share <= lo + TOL:
             notes.append(f"{bucket} is at its {lo:.0%} minimum.")
     if spec.min_esg_score is not None and float(funds["esg"] @ w) <= spec.min_esg_score + 0.01:
@@ -223,7 +241,9 @@ def build_portfolio(returns: pd.DataFrame, universe: pd.DataFrame, spec: Portfol
     budget = risk_budget(funds, cov, spec)
     weights = _optimize(funds, mu, cov, hedge, spec, start_weights, budget)
     n_eligible, notes = len(funds), []
-    for _ in range(MAX_PRUNE_ROUNDS):
+    # Drop positions under min_position and re-optimize until none is left. Each round removes at least one fund,
+    # so this ends; stopping after a fixed number of rounds could leave a 0.2% position (and a "0%" asset class).
+    for _ in range(len(funds)):
         small = weights.index[weights < settings.min_position]
         if len(small) == 0:
             break

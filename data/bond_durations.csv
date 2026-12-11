@@ -1,0 +1,25 @@
+ticker,duration_years,checked
+SGOV,0.1,approx. (0-3 month T-bills)
+BIL,0.1,approx. (1-3 month T-bills)
+SHV,0.3,approx. (T-bills up to 1 year)
+SHY,1.9,approx. issuer fact sheet
+IGSB,2.65,iShares effective duration Nov 2026
+JNK,3.1,approx. issuer fact sheet
+HYG,3.2,iShares effective duration Nov 2026
+GOVT,5.9,approx. issuer fact sheet
+MBB,5.9,approx. issuer fact sheet
+BND,5.9,approx. issuer fact sheet
+AGG,6.0,approx. issuer fact sheet
+SCHZ,6.0,approx. issuer fact sheet
+EAGG,6.0,approx. issuer fact sheet
+VCIT,6.2,approx. issuer fact sheet
+BNDX,6.5,Vanguard average duration Aug 2026
+IAGG,6.6,approx. issuer fact sheet
+TIP,6.6,approx. issuer fact sheet (real-yield duration)
+SUSC,6.8,approx. issuer fact sheet
+EMB,6.9,approx. issuer fact sheet
+IEF,7.1,approx. issuer fact sheet
+MUB,7.2,iShares effective duration Dec 2026
+VTEB,7.2,Vanguard/Schwab average duration late 2026
+LQD,8.3,approx. issuer fact sheet
+TLT,16.0,approx. issuer fact sheet

@@ -17,7 +17,7 @@ The numbers the demo relies on are checked in tests/test_demo.py.
 from __future__ import annotations
 
 from models.intake import FIELD
-from models.portfolio import BUCKET_WORDS
+from models.portfolio import BUCKET_WORDS, whole_percents
 from services import profile
 
 SCRIPT = (
@@ -89,7 +89,8 @@ def prepare(step: int) -> None:
 
 def _mix(slices) -> str:
     words = dict(BUCKET_WORDS)
-    parts = [f"{s.weight:.0%} {words.get(s.label, s.label)}" for s in slices]
+    pct = whole_percents({s.label: s.weight for s in slices})  # adds up to 100, like every other view
+    parts = [f"{pct[s.label]}% {words.get(s.label, s.label)}" for s in slices if pct[s.label] > 0]
     return ", ".join(parts[:-1]) + f" and {parts[-1]}" if len(parts) > 1 else "".join(parts)
 
 
@@ -110,14 +111,18 @@ def fallback_reply(source, step: int = 0) -> str:
         moved = {c.key: c for c in trail.changes}
         text = (f"Thanks, that changes the plan. Your mix moves from {_mix(trail.mix_before)} to "
                 f"{_mix(trail.mix)}.\n\n")
-        if step == 1 and {"funded", "capacity", "dependents"} <= set(moved) | set(steps):
-            capacity = moved.get("capacity")
-            text += (f"Two things drive it. The $10,000 a year for your kids is now a must-have goal, so your money "
-                     f"covers {_lead(steps['funded'])} of your goals instead of {_lead(moved['funded'].before)}"
-                     + (f", and the risk you can afford falls from {_lead(capacity.before)} to "
-                        f"{_lead(capacity.after)} out of 10" if capacity else "")
-                     + f". And with two people relying on you, it drops a little further, to "
-                       f"{steps['dependents'].split('→ ')[-1]}. ")
+        if step == 1 and {"near_term", "dependents", "risk_used"} <= set(steps) and "funded" in moved:
+            near, will = steps["near_term"], _lead(steps["willingness"])
+            floor = near.split("≥ ")[1].split(" ")[0] if "≥ " in near else None
+            afford = steps["dependents"].split("→ ")[-1]
+            text += (f"The $10,000 a year for your kids starts next year, so the next three years of it, {_lead(near)}, "
+                     f"is now held in bonds" + (f" ({floor} of the account)" if floor else "")
+                     + ": money you'll spend soon shouldn't have to wait for stocks to recover from a crash. It's also a "
+                     f"must-have goal, so your money covers {_lead(steps['funded'])} of your goals instead of "
+                     f"{_lead(moved['funded'].before)}. And with two people relying on you, the risk you can afford "
+                     f"falls to {afford} out of 10"
+                     + (f", still above your own {will}, so your willingness still sets the risk level. "
+                        if float(afford) > float(will) else ", which now sets the risk level. "))
         else:
             text += "What moved: " + "; ".join(
                 f"{c.step.lower()}, {c.before or 'not applied'} → {c.after or 'no longer applies'}"
@@ -127,9 +132,13 @@ def fallback_reply(source, step: int = 0) -> str:
     if {"willingness", "funded", "capacity", "risk_used"} <= set(steps):
         will, cap = _lead(steps["willingness"]), _lead(steps["capacity"])
         used = _lead(steps["risk_used"])
+        detail = next(s.detail for s in trail.steps if s.key == "capacity")  # did the funding limit fade with time?
+        faded = "it doesn't apply" in detail or ("it applies " in detail and "applies in full" not in detail)
         text += (f"\n\nYour answers put your willingness to take risk at {will} out of 10. Your money covers "
-                 f"{_lead(steps['funded'])} of your must-have goals, so the risk you can afford is {cap}, and the "
-                 f"lower of the two, {used}, is what the optimizer uses.")
+                 f"{_lead(steps['funded'])} of your must-have goals"
+                 + (", and most of that money isn't needed for decades, so there is time to recover from a loss: "
+                    if faded else ", so ")
+                 + f"the risk you can afford is {cap}. The lower of the two, {used}, is what the optimizer uses.")
     if "horizon" in steps and "≤ " in steps["horizon"]:
         years, limit = _lead(steps["horizon"]), steps["horizon"].split("≤ ")[1].split(" ")[0]
         text += f" With {years} years until the money is needed on average, up to {limit} can go into stocks."

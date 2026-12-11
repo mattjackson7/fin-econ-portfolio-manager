@@ -3,8 +3,8 @@
 | File | What it does | Owner |
 | --- | --- | --- |
 | `intake.py` | Every variable collected from a client (survey/chat/form), the risk questionnaire and its scoring, validation, conversion to a profile, and `questions_for_portfolio()` (everything still needed, to ask at once) | [Name] |
-| `personal.py` | Optional personal details (account type and its contribution limit, dependents, assets outside the account, withdrawals in the next 36 months, capacity for loss, dividend reinvestment): each left blank changes nothing; given, each tilts the plan slightly. Contribution limits for 2026-2027 (update each November) | [Name] |
-| `risk.py` | Risk aversion measured from continuous answers (bad-year loss, stock share, self-rating, certainty equivalent...), each by a formula; settled by two that agree or any three | [Name] |
+| `personal.py` | Optional personal details (account type and its contribution limit, dependents, assets outside the account, withdrawals in the next 36 months, capacity for loss, dividend reinvestment): each left blank changes nothing; given, each tilts the plan slightly. Money due in the next 3 years is held in bonds and counted once (a 36-month total includes the goals due then; a short-notice reserve is held, not spent); municipal bonds are left out of tax-sheltered accounts. Contribution limits for 2026-2027 (update each November) | [Name] |
+| `risk.py` | Risk aversion measured from answers of any kind (bad-year loss, stock share, self-rating, certainty equivalent, sure gain or bet...), each by a formula; settled by two that agree or any three. "I'd take the sure thing" is a preference (`bet_preference`), not a certainty equivalent | [Name] |
 | `whatif.py` | Any what-if: change anything about a copy of the plan (including savings pauses and crashes at any age) and compare, or solve for the input that makes a goal affordable | [Name] |
 | `clients.py` | Survey outputs: individual and institutional client profiles | [Name] |
 | `goals.py` | Client goals as cash flows; horizon, funded ratio, required return | [Name] |
@@ -16,7 +16,7 @@
 | `benchmarks.py` | Equal weight, 60/40, Markowitz, minimum variance | [Name] |
 | `backtest.py` | Walk-forward backtest with transaction costs and no look-ahead; calendar reviews plus optional shock reviews (after a set fall) and drift rebalancing, with the reason for every trade | [Name] |
 | `policy_rule.py` | The Fed project's public interest-rate rule: today's rule rate, its expected path, how data surprises move it, and the rule rate as known each day (for macro reviews) | [Name] |
-| `macro.py` | Link to the Fed project: each fund's sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the impact of Fed scenarios on a client's portfolio | [Name] |
+| `macro.py` | Link to the Fed project: each fund's sensitivity to the policy rate, 10-year yield, inflation and unemployment, and the impact of Fed scenarios on a client's portfolio. Bond funds' rate sensitivity comes from their published duration and the yield curve's response to a surprise rate change (Kuttner 2001) | [Name] |
 | `account.py` | Demo account for the dashboard: the client's money run by the manager since 2024 (a real backtest, scaled to today's value), holdings' returns, and the trades due today | [Name] |
 | `frontier.py` | Efficient frontier within a client's limits, its minimum-variance and tangency (best Sharpe) portfolios, each fund's point, and any portfolio's expected return, volatility and Sharpe | [Name] |
 | `projection.py` | Simulated growth (median and likely range) and the chance of meeting each goal, in today's dollars | [Name] |

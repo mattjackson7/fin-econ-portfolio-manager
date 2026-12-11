@@ -9,12 +9,23 @@ Each b is the fund's sensitivity: its return (as a fraction) for a 1-percentage-
 that variable, holding the others fixed. For example b2 = -0.16 on a long Treasury fund means
 it loses about 16% when the 10-year yield rises 1 point, which is its duration.
 
-This works well for bonds (the 10-year sensitivity matches each fund's duration, R² up to
-0.98) but not for stocks: long yields tend to rise when the economy is strong, which is also
-when stocks rise, so the regression says stocks gain when yields rise. That is correlation, not
-the effect of a Fed hike. So scenarios use three channels (scenario_betas):
+This describes the past well for long Treasury funds (the 10-year sensitivity matches their duration,
+R² up to 0.98), but fund by fund it is noisy: the policy rate and the 10-year yield move together, so the
+regression can't tell their effects apart, and a coefficient that misses |t| >= 2 drops to zero. Near-
+identical funds then disagree (MUB +0.2% vs VTEB -3.7% for the same shock), short funds can lose more than
+longer ones, and high-yield funds show no rate effect at all. It fails for stocks too: long yields tend to
+rise when the economy is strong, which is also when stocks rise, so the regression says stocks gain when
+yields rise. That is correlation, not the effect of a Fed hike. So scenarios use three channels
+(scenario_betas):
 
-  1. Interest rates -> bond funds: the regression above (rate sensitivities).
+  1. Interest rates -> bond funds: duration. A bond fund's price changes by -duration x the change in the
+     yield at its maturity (taken at its duration). A surprise policy-rate change moves short yields most
+     and long ones less: Kuttner (2001) estimates 0.79 at 3 months, 0.72 at 1 year, 0.61 at 2 years, 0.48
+     at 5, 0.32 at 10 (the Fed project's pass-through) and 0.19 at 30 years per surprise point, interpolated
+     in between (1 at an overnight maturity). A 10-year yield change beyond that pass-through (a term-premium
+     move, e.g. a custom shock or QE) moves a maturity m by min(m / 10, 1) of it. Durations are the funds'
+     published figures (data/bond_durations.csv); a bond fund without one uses its category's median, and
+     failing that the regression above. So identical funds move together and longer funds move more.
   2. Interest-rate surprise -> stocks and real assets: Bernanke and Kuttner (2005) find a
      surprise 0.25-point cut raises U.S. stocks about 1%, i.e. -4% per surprise 1-point hike,
      scaled by each fund's beta to the U.S. stock market.
@@ -35,6 +46,7 @@ import numpy as np
 import pandas as pd
 
 MACRO_FILE = Path(__file__).resolve().parents[1] / "data" / "macro.csv"
+DURATIONS_FILE = Path(__file__).resolve().parents[1] / "data" / "bond_durations.csv"
 FACTORS = ["policy_rate", "yield_10y", "inflation", "unemployment"]
 FACTOR_LABELS = {
     "policy_rate": "policy rate",
@@ -54,6 +66,39 @@ RATE_CHANNEL_BUCKETS = ("bonds",)  # funds whose rate effects come from the regr
 # the 10-year yield 0.32 points, and QE worth 1% of GDP lowers it 0.034 points.
 RATE_PASS_THROUGH_10Y = 0.32
 QE_EFFECT_10Y = 0.034
+
+# How a surprise 1-point policy-rate change moves Treasury yields at each maturity (years): Kuttner (2001),
+# "Monetary policy surprises and interest rates", Journal of Monetary Economics, Table 1 (surprise component,
+# 1989-2000). Its 10-year 0.32 is the Fed project's pass-through above. Overnight = the policy rate itself.
+YIELD_CURVE_RESPONSE = ((0.0, 1.0), (0.25, 0.79), (1.0, 0.72), (2.0, 0.61), (5.0, 0.48),
+                        (10.0, RATE_PASS_THROUGH_10Y), (30.0, 0.19))
+TERM_PREMIUM_FULL_AT = 10.0  # a 10-year yield move beyond the pass-through reaches maturity m by min(m / 10, 1)
+
+
+def load_durations(path=DURATIONS_FILE) -> pd.Series:
+    """Reads data/bond_durations.csv; returns each bond fund's duration in years (empty if the file is missing)."""
+    if not Path(path).exists():
+        return pd.Series(dtype=float)
+    d = pd.read_csv(path, index_col="ticker")["duration_years"]
+    return d.astype(float)
+
+
+def curve_response(maturity: float) -> float:
+    """Takes a maturity in years; returns how many points its yield moves per surprise 1-point policy-rate change
+    (YIELD_CURVE_RESPONSE, interpolated; flat beyond 30 years)."""
+    m, r = zip(*YIELD_CURVE_RESPONSE)
+    return float(np.interp(max(maturity, 0.0), m, r))
+
+
+def duration_betas(duration: float) -> tuple[float, float]:
+    """Takes a bond fund's duration (years); returns its (policy_rate, yield_10y) sensitivities: return per
+    1-point change, as in scenario_betas. Price change = -duration x yield change at its maturity, where the yield
+    change = curve_response x policy change + min(m / 10, 1) x (10-year change - its pass-through)."""
+    d = max(float(duration), 0.0)
+    term = min(d / TERM_PREMIUM_FULL_AT, 1.0)
+    per_10y = -d * term / 100
+    per_policy = -d * (curve_response(d) - RATE_PASS_THROUGH_10Y * term) / 100
+    return per_policy, per_10y
 
 
 def load_macro(path=MACRO_FILE) -> pd.DataFrame:
@@ -129,18 +174,38 @@ def market_betas(prices: pd.DataFrame, market: str = MARKET_FUND, years: int = 5
     return r.apply(lambda f: f.cov(m) / m.loc[f.dropna().index].var() if f.notna().sum() > 60 else np.nan)
 
 
-def scenario_betas(sens: Sensitivities, universe: pd.DataFrame, mkt_betas: pd.Series) -> pd.DataFrame:
-    """Takes the regression results, the universe (for each fund's bucket) and market betas;
-    returns the sensitivities used for scenarios (fund x factor), built from the three channels
-    described at the top of this file. Unreliable estimates (|t| < MIN_T) are set to zero."""
+def bond_durations(universe: pd.DataFrame, durations: pd.Series) -> pd.Series:
+    """Takes the universe and published durations; returns a duration for every bond fund that has one or whose
+    category has one (the category's median stands in), so look-alike funds share a rate sensitivity."""
+    bonds = universe.index[universe["bucket"].isin(RATE_CHANNEL_BUCKETS)]
+    known = durations.reindex(bonds).dropna()
+    out = known.copy()
+    if "category" in universe.columns and len(known):
+        median = known.groupby(universe.loc[known.index, "category"]).median()
+        for t in bonds.difference(known.index):
+            cat = universe.loc[t, "category"]
+            if cat in median.index:
+                out[t] = median[cat]
+    return out
+
+
+def scenario_betas(sens: Sensitivities, universe: pd.DataFrame, mkt_betas: pd.Series,
+                   durations: pd.Series | None = None) -> pd.DataFrame:
+    """Takes the regression results, the universe (for each fund's bucket and category), market betas and
+    optionally bond durations (default data/bond_durations.csv); returns the sensitivities used for scenarios
+    (fund x factor), built from the three channels described at the top of this file. Unreliable regression
+    estimates (|t| < MIN_T) are set to zero."""
     reliable = sens.betas.where(sens.t_stats.abs() >= MIN_T, 0.0)
-    funds = universe.index.intersection(sens.betas.index.union(mkt_betas.dropna().index))
+    dur = bond_durations(universe, load_durations() if durations is None else durations)
+    funds = universe.index.intersection(sens.betas.index.union(mkt_betas.dropna().index).union(dur.index))
     out = pd.DataFrame(0.0, index=funds, columns=FACTORS)
     for t in funds:
         if t in reliable.index:
             out.loc[t, ["inflation", "unemployment"]] = reliable.loc[t, ["inflation", "unemployment"]]
         if universe.loc[t, "bucket"] in RATE_CHANNEL_BUCKETS:
-            if t in reliable.index:
+            if t in dur.index:
+                out.loc[t, ["policy_rate", "yield_10y"]] = duration_betas(dur[t])
+            elif t in reliable.index:
                 out.loc[t, ["policy_rate", "yield_10y"]] = reliable.loc[t, ["policy_rate", "yield_10y"]]
         elif pd.notna(mkt_betas.get(t)):
             out.loc[t, "policy_rate"] = mkt_betas[t] * STOCK_RESPONSE_PER_POINT

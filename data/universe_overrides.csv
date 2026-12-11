@@ -7,3 +7,5 @@ SGOV,duplicate_of,SHV,T-bill fund: same investment as SHV (correlation misses it
 BND,duplicate_of,AGG,Total U.S. bond market: tracks the same index as AGG (daily correlation 0.995 over the last two years)
 SCHZ,duplicate_of,AGG,Total U.S. bond market: tracks the same index as AGG
 JNK,duplicate_of,HYG,U.S. high-yield bonds: same investment as HYG (daily correlation 0.993 over the last two years)
+VTEB,duplicate_of,MUB,"U.S. national municipal bonds: same investment as MUB (monthly correlation 0.994, both AMT-free national muni indexes, duration about 7.2 years; daily correlation misses it because muni ETF prices are noisy day to day)"
+IAGG,duplicate_of,BNDX,"International investment-grade bonds hedged to the dollar: same investment as BNDX (monthly correlation 0.98, same volatility; Bloomberg Global Aggregate ex-USD indexes)"

@@ -40,16 +40,27 @@ def mix(result, universe):
 
 
 def test_demo_client_numbers_are_as_rehearsed(market):
+    """docs/DEMO.md quotes these. Before the kids: 87/2/11, willingness decides. After: the next three years of
+    support ($30,000) is held in bonds (20%) and total risk is capped at an 80/20 mix's, so the rest isn't made
+    riskier; capacity falls but stays above willingness, since the underfunded retirement is decades away (a
+    distant goal is not protected by holding bonds)."""
     universe, _ = market
     first, second = build(market, 1), build(market, 2)
     assert 0.80 <= mix(first, universe)["equity"] <= 0.90
-    assert 0.35 <= mix(second, universe)["equity"] <= 0.55
-    assert mix(second, universe)["bonds"] >= 0.45
-    steps = {s["key"]: s for s in second.trace}
-    assert {"willingness", "funded", "capacity", "dependents", "risk_used", "horizon", "optimizer"} <= set(steps)
+    assert 0.70 <= mix(second, universe)["equity"] <= 0.80
+    assert mix(second, universe)["bonds"] >= 0.20 - 1e-6
+    before, steps = {s["key"]: s for s in first.trace}, {s["key"]: s for s in second.trace}
+    assert {"willingness", "funded", "near_term", "capacity", "dependents", "risk_used", "horizon",
+            "optimizer"} <= set(steps)
+    assert before["optimizer"]["value"] == "87% stocks · 2% bonds · 11% real assets"
+    assert steps["optimizer"]["value"] == "75% stocks · 20% bonds · 5% real assets"
+    assert "80% stock / 20% bond" in steps["optimizer"]["detail"]  # the risk budget follows the bond floor
+    assert before["funded"]["value"] == "88% funded" and before["capacity"]["value"] == "9.6 of 10"
     assert steps["funded"]["value"] == "71% funded" and "Support for dependents" in steps["funded"]["detail"]
-    assert steps["dependents"]["value"] == "5.1 → 4.6"
-    assert {s["key"] for s in first.trace}.isdisjoint({"dependents"})
+    assert steps["near_term"]["value"] == "$30,000 due; ≥ 20% in bonds"
+    assert steps["capacity"]["value"] == "8.8 of 10" and steps["dependents"]["value"] == "8.8 → 8.3"
+    assert before["risk_used"]["value"] == steps["risk_used"]["value"] == "7.1 of 10 → λ = 2.16"
+    assert {s["key"] for s in first.trace}.isdisjoint({"dependents", "near_term"})
     assert first.trace[-1]["key"] == "optimizer" and "stocks" in first.trace[-1]["value"]
 
 
@@ -137,19 +148,22 @@ def test_a_cut_off_turn_is_finished_on_the_next_run(monkeypatch):
 
 
 def test_the_capital_market_line_works_as_in_the_textbook(market):
-    """Two-fund separation: the risky frontier never rises above the CML and touches it at the tangency;
-    after the kids the client holds tangency + T-bills (on the CML, y = y*); before, y* > 1 would need
-    borrowing, so the portfolio sits beyond the tangency on the frontier with a lower Sharpe ratio."""
+    """Two-fund separation: the risky frontier never rises above the CML and touches it at the tangency. The demo
+    client (before and after the kids: the kids move money into bonds, not the risk level) has y* > 1, which would
+    need borrowing, so the portfolio sits beyond the tangency on the frontier with a lower Sharpe ratio; a more
+    cautious client (4.6 of 10) holds tangency + T-bills (on the CML, y = y*)."""
     import numpy as np
 
     from models.frontier import complete_portfolio, efficient_frontier, estimates, risk_return, risky, tangency
 
     universe, returns = market
     rf = 0.04
-    for steps, beyond in ((1, True), (2, False)):
+    risk_answers = ("max_loss", "stock_share", "self_rating")
+    cautious = {**{k: v for k, v in demo.CANON[0].items() if k not in risk_answers}, "self_rating": 4.6}
+    for answers, beyond in (([demo.CANON[0]], True), (list(demo.CANON), True), ([cautious], False)):
         intake = new_intake("individual")
-        for s in range(steps):
-            set_values(intake, demo.CANON[s])
+        for values in answers:
+            assert set_values(intake, values) == []
         spec = profile_to_spec(to_profile(intake, universe))
         est = estimates(returns, universe, spec, rf)
         frontier = efficient_frontier(risky(est), spec)

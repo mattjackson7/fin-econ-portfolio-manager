@@ -208,7 +208,16 @@ class GoalOutlook:
 
     basis: ClassVar[Basis] = Basis.EXPECTED
     name: str
-    probability: float  # chance of meeting it on the current plan
+    probability: float  # chance of meeting it on the plan (the optimized portfolio), in today's dollars
+    # The goal itself. Amounts are in today's dollars (the simulation is after inflation); amount_then is the
+    # same first payment in the dollars of the year it is paid, at the assumed inflation, for saying so.
+    amount: float | None = None
+    start_age: float | None = None
+    end_age: float | None = None
+    payments_per_year: int = 1
+    essential: bool = True
+    amount_then: float | None = None
+    year_paid: int | None = None
 
 
 # ---- Proposals and analysis ----

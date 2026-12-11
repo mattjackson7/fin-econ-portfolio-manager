@@ -235,7 +235,7 @@ def scenario_view(o, *, compact: bool = False, key: str = "scenario") -> None:
     from ui import charts  # charts imports plotly; keep this module light for pages that don't draw
 
     change = o.value_before * o.impact
-    which = "optimized" if o.portfolio == "optimized" else "current"
+    which = "current" if o.portfolio == "current" else "optimized"
     basis = "expected" if o.kind == "factor" else None  # a replay applies real past returns, not an estimate
     stats([Stat("Immediate effect", fmt.pct(o.impact, signed=True), note=f"on your {which} portfolio", basis=basis),
            Stat("Change in value", ("+" if change > 0 else "") + fmt.money(change)),
@@ -270,7 +270,7 @@ def scenario_view(o, *, compact: bool = False, key: str = "scenario") -> None:
         chart(charts.contributions([f.ticker for f in top], [f.contribution for f in top]),
               height=max(150, 32 * len(top) + 30), key=f"{key}-funds")
     with right:
-        label("Goal chances")
+        label("Goal chances", "Goals in today's dollars")
         table(["Goal", "Before", "After"],
               [[g.name, fmt.pct(g.before, 0), fmt.pct(g.after, 0)] for g in o.goals],
               numeric={1, 2}, empty="Add goals to see how the shock changes your chances.")

@@ -58,11 +58,26 @@ DEFAULT_SUPPORT_YEARS = 10  # if they give a yearly cost for dependents but not 
 # The risk used is the lower of willingness (the risk answers) and capacity, as in a KYC risk profile.
 RISK_CAPACITY_CAP = {"low": 3.5, "medium": 6.5, "high": None}
 
-# Withdrawals in the next 36 months are kept in bonds, so they never force selling stocks in a crash
-# (the same idea as the endowment rule in spec.py). With no amount given, this share is held.
+# Money paid out of the account in the next 36 months (must-have goals due then, support for dependents and
+# withdrawals the client mentions) is kept in bonds, so paying it never forces selling stocks in a crash (the
+# same idea as the endowment rule in spec.py). With withdrawals but no amount given, DEFAULT_SHORT_TERM_FLOOR.
 SHORT_TERM_YEARS = 3
 DEFAULT_SHORT_TERM_FLOOR = 0.15
 MAX_SHORT_TERM_FLOOR = 0.80
+MIN_SHORT_TERM_FLOOR = 0.01  # a smaller floor is ignored: any portfolio holds that much in bonds anyway
+# The 36-month amount is the TOTAL the client will take out over those years (the question asks "in total"),
+# so goals already due in that window (a lump sum next year, support for dependents, the first years of an
+# income) are part of it, not extra: only the rest of it becomes a separate goal with this name.
+SHORT_TERM_GOAL = "Withdrawals in the next 3 years"
+# Money the client might need at short notice (intake.emergency_fund) is a liquidity reserve: it is held in
+# bonds with the withdrawals above, so it can be sold without a loss, but it is not counted as spending,
+# because it may never be used and, if it is, it pays for the same expenses as the goals.
+
+# Tax-sheltered accounts: income inside them is already untaxed (or taxed only on withdrawal), so U.S.
+# municipal bonds, whose only advantage is interest free of U.S. federal tax in exchange for a lower yield,
+# just pay less there. Funds in these categories are left out for these accounts.
+TAX_SHELTERED = ("rrsp", "tfsa", "401k", "roth_ira", "traditional_ira")
+SHELTER_EXCLUDED_CATEGORIES = ("municipal_bonds",)
 
 # Assets outside the account: (label, asset class it resembles, weight toward risk capacity,
 # weight toward that asset class's exposure). Capacity weights are below 1 because these assets
@@ -275,16 +290,43 @@ def scaled_cap(cap: float, wealth: float, held_outside: float) -> float:
 
 
 # ---- Withdrawals in the next 36 months ----
-def short_term_floor(uses_account: bool | None, amount: float | None, wealth: float) -> float:
-    """Takes whether the client will draw on the account for expenses in the next 36 months, roughly
-    how much, and the account's value; returns the minimum share to hold in bonds (0 if none)."""
-    if uses_account is False or (uses_account is None and not amount):
+def short_term_floor(uses_account: bool | None, amount: float | None, wealth: float, reserve: float = 0.0,
+                     due: float = 0.0) -> float:
+    """Takes whether the client will draw on the account for expenses in the next 36 months, roughly how much,
+    the account's value, any money they might need at short notice (a reserve) and the must-have payments due
+    from the account in the next 36 months (their goals, support for dependents and any withdrawals added as
+    SHORT_TERM_GOAL: each counted once, see short_term_extra); returns the minimum share to hold in bonds (0 if
+    none), at most MAX_SHORT_TERM_FLOOR. Payments due soon are held in bonds whether or not the client called them
+    withdrawals; if they said they'd withdraw but not how much, DEFAULT_SHORT_TERM_FLOOR is assumed. The reserve is
+    for the unexpected, so it is held on top of the planned payments. A floor under MIN_SHORT_TERM_FLOOR is 0."""
+    reserve, due = max(float(reserve or 0.0), 0.0), max(float(due or 0.0), 0.0)
+    unknown = uses_account is True and amount is None  # withdrawing, amount not given
+    if not (due or reserve or unknown):
         return 0.0
-    if amount is None:
-        return DEFAULT_SHORT_TERM_FLOOR
     if wealth <= 0:
         return MAX_SHORT_TERM_FLOOR
-    return min(float(amount) / wealth, MAX_SHORT_TERM_FLOOR)
+    planned = max(due / wealth, DEFAULT_SHORT_TERM_FLOOR if unknown else 0.0)
+    floor = min(planned + reserve / wealth, MAX_SHORT_TERM_FLOOR)
+    return floor if floor >= MIN_SHORT_TERM_FLOOR else 0.0
+
+
+def due_within(goals, age: float, years: float = SHORT_TERM_YEARS) -> float:
+    """Takes goals (models.goals.Goal), the client's age and a number of years; returns the total of their
+    payments due within that many years (the same years the simulation pays them in, years 1..`years`)."""
+    total = 0.0
+    for g in goals:
+        times, amounts = g.cash_flows(age)
+        total += float(amounts[times <= years].sum())
+    return total
+
+
+def short_term_extra(amount: float | None, already_due: float) -> float:
+    """Takes the client's total withdrawals over the next 36 months and the goal payments already due in that
+    window; returns the part of the total that isn't one of those goals (0 if the goals cover it), which
+    becomes the SHORT_TERM_GOAL. Counting both in full would count the same money twice."""
+    if not amount:
+        return 0.0
+    return max(float(amount) - max(float(already_due), 0.0), 0.0)
 
 
 # ---- Dividends ----

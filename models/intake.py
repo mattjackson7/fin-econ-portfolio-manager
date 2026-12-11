@@ -69,9 +69,10 @@ FIELDS = [
     Field("max_loss", "number", "In a really bad year (the kind that happens about 1 in 20), what is the "
           "largest fall in your savings you could live with without changing your plans? (a fraction, "
           "e.g. 0.18 for 18%)", ("individual",), required=False, minimum=0.02, maximum=0.8),
-    Field("certainty_equivalent", "number", "Imagine a 50/50 bet: your savings rise 30% or fall 15%. What "
-          "guaranteed gain would you take instead of the bet? (a fraction, e.g. 0.04 for 4%; negative if "
-          "you would pay to avoid it)", ("individual",), required=False, minimum=-0.15, maximum=0.30),
+    Field("certainty_equivalent", "number", "Imagine a 50/50 bet: your savings rise 30% or fall 15%. What is the "
+          "smallest guaranteed gain you would accept instead of the bet, the point where you can't choose between "
+          "them? (a fraction, e.g. 0.04 for 4%; negative if you would pay to avoid it. If you only know which you'd "
+          "pick, answer bet_preference instead)", ("individual",), required=False, minimum=-0.15, maximum=0.30),
     Field("max_loss_dollars", "number", "In your own dollars: what is the biggest drop in a bad year you "
           "could sit through?", ("individual",), required=False, minimum=0),
     Field("target_return", "number", "What yearly return are you hoping for? (a fraction, e.g. 0.08 for 8%)",
@@ -80,6 +81,9 @@ FIELDS = [
           "e.g. 0.7 for 70%)", ("individual",), required=False, minimum=0, maximum=1),
     Field("self_rating", "number", "On a scale of 1 (very cautious) to 10 (very aggressive), how would you rate "
           "your own risk tolerance?", ("individual",), required=False, minimum=1, maximum=10),
+    Field("bet_preference", "choice", "Offered a sure, smaller gain or a riskier chance at a bigger one, which do "
+          "you usually pick: always the sure thing, usually the sure thing, either, usually the risky one, or "
+          "always the risky one?", ("individual",), required=False, choices=tuple(risk.BET_PREFERENCES)),
     Field("target_volatility", "number", "How big are the yearly ups and downs you're comfortable with? "
           "(a fraction: typical yearly swing, e.g. 0.12 for 12%)", ("individual",), required=False,
           minimum=0.01, maximum=0.6),
@@ -87,7 +91,8 @@ FIELDS = [
           required=False, default=0.0, minimum=0),
     Field("savings_until_age", "int", "Until what age will you keep adding savings?", ("individual",),
           required=False, minimum=18, maximum=100),
-    Field("emergency_fund", "number", "How much might you need at short notice in the next year or two?",
+    Field("emergency_fund", "number", "How much might you need at short notice in the next year or two? (kept in "
+          "bonds as a reserve; it is not counted as spending on top of your goals)",
           ("individual",), required=False, default=0.0, minimum=0),
     Field("equity_limit", "number", "What is the most you would want in stocks, as a hard limit? (a fraction, "
           "e.g. 1.0 for up to 100%; leave unset to let your horizon decide)", ("individual",), required=False,
@@ -112,7 +117,8 @@ FIELDS = [
           "accounts, a business or employer stock, crypto; and any other debts?", ("individual",), required=False),
     Field("short_term_withdrawals", "yesno", "Do you expect to use this account to cover ongoing or short-term "
           "expenses during the next 36 months?", ("individual",), required=False),
-    Field("short_term_amount", "number", "Roughly how much in total will you take out over those 36 months?",
+    Field("short_term_amount", "number", "Roughly how much in total will you take out over those 36 months? (the "
+          "total, including any goal paid in those years; it is never counted twice)",
           ("individual",), required=False, minimum=0),
     Field("risk_capacity", "choice", "Apart from how you feel about risk: how much loss could you endure without it "
           "changing your life (think job security, other savings, how soon you need the money): low, medium or high?",
@@ -387,9 +393,14 @@ def _goals(raw):
                  payments_per_year=g["per_year"], essential=g["essential"]) for g in raw or []]
 
 
-def _personal_goals(intake: dict) -> list[Goal]:
-    """Takes an intake; returns the cash flows implied by the optional personal details: yearly support
-    for dependents paid from the account, and withdrawals over the next 36 months. Empty if not given."""
+def _personal_goals(intake: dict, goals: list[Goal]) -> list[Goal]:
+    """Takes an intake and the client's own goals; returns the cash flows implied by the optional personal
+    details: yearly support for dependents paid from the account, and withdrawals over the next 36 months.
+    Empty if not given.
+
+    The 36-month amount is the total the client will take out over those years, so goals already due in them
+    (their own goals and the support) are part of it: only what is left over is added, never the same money
+    twice (personal.short_term_extra)."""
     age, out = intake["age"], []
     support = intake.get("dependent_support")
     if support:
@@ -398,8 +409,18 @@ def _personal_goals(intake: dict) -> list[Goal]:
     amount = intake.get("short_term_amount")
     if amount and intake.get("short_term_withdrawals") is not False:
         n = personal.SHORT_TERM_YEARS
-        out.append(Goal("Withdrawals in the next 3 years", amount / n, start=age + 1, end=age + 1 + n))
+        extra = personal.short_term_extra(amount, personal.due_within(goals + out, age, n))
+        if extra > 0:
+            out.append(Goal(personal.SHORT_TERM_GOAL, extra / n, start=age + 1, end=age + 1 + n))
     return out
+
+
+def _sheltered_exclusions(intake: dict, universe) -> frozenset:
+    """Takes an intake and the universe; returns the funds left out because of the account type: U.S.
+    municipal bonds in a tax-sheltered account (personal.TAX_SHELTERED), where their tax exemption is wasted."""
+    if intake.get("account_type") not in personal.TAX_SHELTERED or "category" not in universe.columns:
+        return frozenset()
+    return frozenset(universe.index[universe["category"].isin(personal.SHELTER_EXCLUDED_CATEGORIES)])
 
 
 def to_profile(intake: dict, universe, name: str = "Client"):
@@ -414,10 +435,8 @@ def to_profile(intake: dict, universe, name: str = "Client"):
     if intake["client_type"] == "individual":
         age = intake["age"]
         goals = _goals(intake.get("goals"))
-        emergency = _value(intake, "emergency_fund")
-        if emergency:
-            goals.append(Goal("Emergency reserve", emergency, start=age + 1))
-        goals += _personal_goals(intake)
+        # Money needed at short notice is a reserve held in bonds (spec.py), not a goal: it isn't spending.
+        goals += _personal_goals(intake, goals)
         tolerance = risk.tolerance(intake)
         return IndividualProfile(
             name, age=age, wealth=intake["investable_assets"],
@@ -431,6 +450,8 @@ def to_profile(intake: dict, universe, name: str = "Client"):
             outside_assets=dict(intake.get("outside_assets") or {}),
             short_term_withdrawals=intake.get("short_term_withdrawals"),
             short_term_amount=intake.get("short_term_amount"), risk_capacity=intake.get("risk_capacity"),
+            short_notice_reserve=float(_value(intake, "emergency_fund") or 0.0),
+            account_excluded_tickers=_sheltered_exclusions(intake, universe),
             reinvest_dividends=_value(intake, "reinvest_dividends"),
             risk_evidence=risk.describe(intake)["implied_tolerance_1_to_10"],
         )

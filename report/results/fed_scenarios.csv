@@ -1,41 +1,41 @@
 Scenario,Client,Portfolio,from policy_rate,from yield_10y,from inflation,from unemployment
-Fed adopts the Fed project's rule today (3.67% -> 5.61%),Young professional,-0.08123216834650529,-0.08123216834650529,0.0,0.0,0.0
-Surprise 1-point rate hike,Young professional,-0.04187225172500272,-0.04187225172500272,0.0,0.0,0.0
-Surprise 1-point rate cut,Young professional,0.04187225172500272,0.04187225172500272,-0.0,0.0,0.0
-QE: Fed buys bonds worth 10% of GDP (rates at zero),Young professional,0.0,-0.0,-0.0,0.0,0.0
-Inflation 2 points higher than expected (no Fed response),Young professional,0.0,-0.0,0.0,0.0,0.0
-Public rule: inflation 1 point above expectations (rule raises rates 1.90),Young professional,-0.07962478951557261,-0.07962478951557261,0.0,0.0,0.0
-Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),Young professional,0.09757204383730606,0.09757204383730606,-0.0,0.0,0.0
-"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",Young professional,-0.04373028087210575,-0.04373028087210575,0.0,0.0,0.0
-Fed adopts the Fed project's rule today (3.67% -> 5.61%),Near-retiree,-0.033721172328352686,-0.027442907021625572,-0.006278265306727112,-0.0,0.0
-Surprise 1-point rate hike,Near-retiree,-0.01738204759193437,-0.014145828361662663,-0.003236219230271707,-0.0,0.0
-Surprise 1-point rate cut,Near-retiree,0.01738204759193437,0.014145828361662663,0.003236219230271707,-0.0,0.0
-QE: Fed buys bonds worth 10% of GDP (rates at zero),Near-retiree,0.0034384829321636888,-0.0,0.0034384829321636888,-0.0,0.0
-Inflation 2 points higher than expected (no Fed response),Near-retiree,-0.002644995432898657,-0.0,-0.0,-0.002644995432898657,0.0
-Public rule: inflation 1 point above expectations (rule raises rates 1.90),Near-retiree,-0.03437641346827412,-0.02689988141115986,-0.00615403434066493,-0.0013224977164493284,0.0
-Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),Near-retiree,0.040615739507729724,0.03296305615670988,0.007541140292072109,-0.0,0.00011154305894773761
-"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",Near-retiree,-0.02189776138936291,-0.014773531920059826,-0.003379822437850575,-0.003967493149347985,0.00022308611789547523
-Fed adopts the Fed project's rule today (3.67% -> 5.61%),ESG-focused investor,-0.06733734306685256,-0.05839153174200303,-0.008945811324849525,0.0,0.0
-Surprise 1-point rate hike,ESG-focused investor,-0.03470997065301677,-0.030098727702063413,-0.004611242950953363,0.0,0.0
-Surprise 1-point rate cut,ESG-focused investor,0.03470997065301677,0.030098727702063413,0.004611242950953363,0.0,0.0
-QE: Fed buys bonds worth 10% of GDP (rates at zero),ESG-focused investor,0.004899445635387948,-0.0,0.004899445635387948,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),Young professional,-0.07647794124337352,-0.0742440777979146,-0.002233863445458925,0.0,0.0
+Surprise 1-point rate hike,Young professional,-0.039421619197615214,-0.038270143194801334,-0.0011514760028138787,0.0,0.0
+Surprise 1-point rate cut,Young professional,0.039421619197615214,0.038270143194801334,0.0011514760028138787,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),Young professional,0.0012234432529897462,-0.0,0.0012234432529897462,0.0,0.0
+Inflation 2 points higher than expected (no Fed response),Young professional,0.0,-0.0,-0.0,0.0,0.0
+Public rule: inflation 1 point above expectations (rule raises rates 1.90),Young professional,-0.07496463652320967,-0.07277497557642232,-0.002189660946787357,0.0,0.0
+Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),Young professional,0.09186150249929144,0.08917829673901764,0.0026832057602737967,0.0,0.0
+"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",Young professional,-0.041170904571046156,-0.039968333251231676,-0.0012025713198144774,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),Near-retiree,-0.046514630716315356,-0.0398315682805542,-0.006683062435761153,-0.0,0.0
+Surprise 1-point rate hike,Near-retiree,-0.02397661377129657,-0.02053173622708979,-0.0034448775442067793,-0.0,0.0
+Surprise 1-point rate cut,Near-retiree,0.02397661377129657,0.02053173622708979,0.0034448775442067793,-0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),Near-retiree,0.0036601823907197032,-0.0,0.0036601823907197032,-0.0,0.0
+Inflation 2 points higher than expected (no Fed response),Near-retiree,-0.002785250187030925,-0.0,-0.0,-0.002785250187030925,0.0
+Public rule: inflation 1 point above expectations (rule raises rates 1.90),Near-retiree,-0.04698684910071614,-0.03904340244723668,-0.006550821559963998,-0.0013926250935154625,0.0
+Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),Near-retiree,0.05587106290169192,0.04784370041435788,0.008027362487334044,-0.0,0.0
+"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",Near-retiree,-0.029218421498764593,-0.021442806512994305,-0.003597739705223903,-0.0041778752805463875,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),ESG-focused investor,-0.07085280410955885,-0.06325730507051618,-0.007595499039042674,0.0,0.0
+Surprise 1-point rate hike,ESG-focused investor,-0.0365220639739994,-0.03260685828377122,-0.003915205690228182,0.0,0.0
+Surprise 1-point rate cut,ESG-focused investor,0.0365220639739994,0.03260685828377122,0.003915205690228182,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),ESG-focused investor,0.004159906045867443,-0.0,0.004159906045867443,0.0,0.0
 Inflation 2 points higher than expected (no Fed response),ESG-focused investor,0.0,-0.0,-0.0,0.0,0.0
-Public rule: inflation 1 point above expectations (rule raises rates 1.90),ESG-focused investor,-0.06600490762926566,-0.05723611124864049,-0.00876879638062516,0.0,0.0
-Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),ESG-focused investor,0.08088227020581945,0.07013700619876752,0.010745264007051935,0.0,0.0
-"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",ESG-focused investor,-0.036250182476158035,-0.031434321348386425,-0.0048158611277716095,0.0,0.0
-Fed adopts the Fed project's rule today (3.67% -> 5.61%),Regional pension plan,-0.07064199656236142,-0.03718651292437808,-0.03345548363798334,0.0,0.0
-Surprise 1-point rate hike,Regional pension plan,-0.03641340028987701,-0.019168305631122717,-0.017245094658754293,0.0,0.0
-Surprise 1-point rate cut,Regional pension plan,0.03641340028987701,0.019168305631122717,0.017245094658754293,0.0,0.0
-QE: Fed buys bonds worth 10% of GDP (rates at zero),Regional pension plan,0.01832291307492644,-0.0,0.01832291307492644,0.0,0.0
+Public rule: inflation 1 point above expectations (rule raises rates 1.90),ESG-focused investor,-0.06945080660344619,-0.062005603249157965,-0.0074452033542882256,0.0,0.0
+Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),ESG-focused investor,0.08510486731173601,0.0759815313194921,0.009123335992243905,0.0,0.0
+"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",ESG-focused investor,-0.03814268518686655,-0.034053747108489685,-0.004088938078376867,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),Regional pension plan,-0.07552863228329158,-0.0392045547307565,-0.03632407755253508,0.0,0.0
+Surprise 1-point rate hike,Regional pension plan,-0.038932284682109054,-0.020208533366369325,-0.01872375131573973,0.0,0.0
+Surprise 1-point rate cut,Regional pension plan,0.038932284682109054,0.020208533366369325,0.01872375131573973,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),Regional pension plan,0.019893985772973462,-0.0,0.019893985772973462,0.0,0.0
 Inflation 2 points higher than expected (no Fed response),Regional pension plan,0.0,-0.0,-0.0,0.0,0.0
-Public rule: inflation 1 point above expectations (rule raises rates 1.90),Regional pension plan,-0.06924417040358151,-0.03645068603599709,-0.03279348436758442,0.0,0.0
-Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),Regional pension plan,0.08485165576198833,0.04466659136484891,0.040185064397139425,0.0,0.0
-"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",Regional pension plan,-0.038029199686767864,-0.020018875378293458,-0.01801032430847441,0.0,0.0
-Fed adopts the Fed project's rule today (3.67% -> 5.61%),University endowment,-0.07772531580760057,-0.06986530654608684,-0.00786000926151373,0.0,0.0
-Surprise 1-point rate hike,University endowment,-0.04006459577711369,-0.036013044611384964,-0.004051551165728726,0.0,0.0
-Surprise 1-point rate cut,University endowment,0.04006459577711369,0.036013044611384964,0.004051551165728726,0.0,0.0
-QE: Fed buys bonds worth 10% of GDP (rates at zero),University endowment,0.0043047731135867715,-0.0,0.0043047731135867715,0.0,0.0
+Public rule: inflation 1 point above expectations (rule raises rates 1.90),Regional pension plan,-0.07403411198261954,-0.03842879590721316,-0.03560531607540638,0.0,0.0
+Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),Regional pension plan,0.09072123975174104,0.04709056289737716,0.04363067685436387,0.0,0.0
+"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",Regional pension plan,-0.04065985644437656,-0.02110526192688516,-0.019554594517491402,0.0,0.0
+Fed adopts the Fed project's rule today (3.67% -> 5.61%),University endowment,-0.07959096352514922,-0.0707866277497492,-0.008804335775400018,0.0,0.0
+Surprise 1-point rate hike,University endowment,-0.041026269858324325,-0.03648795244832432,-0.004538317410000009,0.0,0.0
+Surprise 1-point rate cut,University endowment,0.041026269858324325,0.03648795244832432,0.004538317410000009,0.0,0.0
+QE: Fed buys bonds worth 10% of GDP (rates at zero),University endowment,0.004821962248125009,-0.0,0.004821962248125009,0.0,0.0
 Inflation 2 points higher than expected (no Fed response),University endowment,0.0,-0.0,-0.0,0.0,0.0
-Public rule: inflation 1 point above expectations (rule raises rates 1.90),University endowment,-0.07618732870471084,-0.06848284911518616,-0.007704479589524672,0.0,0.0
-Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),University endowment,0.09335978683836188,0.08391873431155163,0.009441052526810248,0.0,0.0
-"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",University endowment,-0.04184241243740875,-0.037611078722455234,-0.0042313337149535194,0.0,0.0
+Public rule: inflation 1 point above expectations (rule raises rates 1.90),University endowment,-0.07801605998006414,-0.06938593970615652,-0.008630120273907622,0.0,0.0
+Public rule: unemployment 1 point above expectations (rule cuts rates 2.33),University endowment,0.09560071016451432,0.08502537955692442,0.010575330607589896,0.0,0.0
+"Public rule: stagflation, inflation +3 and unemployment +2 (rule raises rates 1.04)",University endowment,-0.04284675961116377,-0.0381070600046207,-0.004739699606543073,0.0,0.0

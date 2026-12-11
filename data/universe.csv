@@ -57,10 +57,10 @@ VCIT,Vanguard Intermediate-Term Corporate Bond ETF,Fixed Income,bonds,corporate_
 LQD,iShares iBoxx USD Investment Grade Corporate Bond ETF,Fixed Income,bonds,corporate_bonds,0,72.84231325,,33481.65686,33481.65686,0.14,2002-07-26,3.0,0.01023794,ETF data.csv
 HYG,iShares iBoxx USD High Yield Corporate Bond ETF,Fixed Income,bonds,high_yield_bonds,0,53.10492712,,23426.899172999998,17360.12273,0.49,2007-04-11,1.0,0.014421678,ETF data.csv
 JNK,State Street SPDR Bloomberg High Yield Bond ETF,Fixed Income,bonds,high_yield_bonds,0,51.23762473,HYG,6066.776443,6066.776443,0.4,2007-12-04,1.0,0.011344635,ETF data.csv
-MUB,iShares National Muni Bond ETF,Fixed Income,bonds,municipal_bonds,0,,,53800.65435,53800.65435,0.05,2007-09-10,,0.01101032,ETF data.csv
-VTEB,Vanguard Tax-Exempt Bond Index ETF,Fixed Income,bonds,municipal_bonds,0,,,53735.86076,53735.86076,0.03,2015-08-25,,0.021194736,ETF data.csv
-BNDX,Vanguard Total International Bond ETF,Fixed Income,bonds,international_bonds,0,75.19292718,,84672.83571,84672.83571,0.07,2013-06-04,3.0,0.023909131,ETF data.csv
-IAGG,iShares Core International Aggregate Bond ETF,Fixed Income,bonds,international_bonds,0,75.47498553,,12987.51458,12987.51458,0.07,2015-11-12,3.0,0.025839585,ETF data.csv
+MUB,iShares National Muni Bond ETF,Fixed Income,bonds,municipal_bonds,0,,,107536.51511000001,53800.65435,0.05,2007-09-10,,0.01101032,ETF data.csv
+VTEB,Vanguard Tax-Exempt Bond Index ETF,Fixed Income,bonds,municipal_bonds,0,,MUB,53735.86076,53735.86076,0.03,2015-08-25,,0.021194736,ETF data.csv
+BNDX,Vanguard Total International Bond ETF,Fixed Income,bonds,international_bonds,0,75.19292718,,97660.35029,84672.83571,0.07,2013-06-04,3.0,0.023909131,ETF data.csv
+IAGG,iShares Core International Aggregate Bond ETF,Fixed Income,bonds,international_bonds,0,75.47498553,BNDX,12987.51458,12987.51458,0.07,2015-11-12,3.0,0.025839585,ETF data.csv
 EMB,iShares J.P. Morgan USD Emerging Markets Bond ETF,Fixed Income,bonds,international_bonds,0,18.70491153,,13446.69221,13446.69221,0.39,2007-12-19,3.0,0.011777042,ETF data.csv
 EAGG,iShares ESG Aware U.S. Aggregate Bond ETF,Fixed Income,bonds,aggregate_bonds,1,79.1191539,,5105.825686,5105.825686,0.1,2018-10-23,4.0,0.027259303,ETF data.csv
 SUSC,iShares ESG Aware USD Corporate Bond ETF,Fixed Income,bonds,corporate_bonds,1,78.06707491,,1354.29981,1354.29981,0.18,2017-07-13,3.0,0.062023702,ETF data.csv

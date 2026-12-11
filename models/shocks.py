@@ -260,6 +260,11 @@ def factor_shock(weights: pd.Series, shock: dict, macro_betas: pd.DataFrame, mb:
     if "policy_rate" in shock and "yield_10y" not in shock and macro_shock["yield_10y"] != 0:
         lines.append(f"The 10-year yield follows the policy rate by the Fed project's estimate "
                      f"({macro_shock['yield_10y']:+.2f} points).")
+    bonds = [t for t in w.index if t in macro_betas.index and macro_betas.loc[t, "yield_10y"] != 0]  # only bonds have one
+    if ("policy_rate" in shock or "yield_10y" in shock) and bonds:
+        lines.append("Bond funds move by −duration × the change in the yield at their maturity: a surprise rate rise "
+                     "lifts short yields most (Kuttner 2001), but longer funds still lose more because their duration "
+                     "is longer. Look-alike funds (e.g. two municipal-bond funds) therefore move together.")
     if implied:
         lines.append("Market factors not set moved as they typically have alongside the ones set "
                      "(weekly data, last five years); other factors held fixed.")

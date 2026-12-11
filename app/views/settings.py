@@ -7,7 +7,7 @@ from html import escape
 
 import streamlit as st
 
-from models import personal
+from models import personal, risk
 from models.intake import account_check
 from services import persist, profile
 from services.source import get_source
@@ -15,6 +15,8 @@ from ui import components as ui
 from ui import format as fmt
 
 NEEDED = {"age": "your age", "investable_assets": "the amount to invest"}
+BET_LABELS = {"always_sure": "Always the sure thing", "usually_sure": "Usually the sure thing", "either": "Either",
+              "usually_bet": "Usually the risky one", "always_bet": "Always the risky one"}
 
 
 def save(name: str, key: str) -> None:
@@ -166,9 +168,10 @@ with section("Risk tolerance", "Willingness to take risk."):
         percent("max_loss", "Largest loss in a bad year (%)",
                 "In a really bad year (about 1 in 20), the largest fall in your savings you could live with.")
     with b:
-        percent("certainty_equivalent", "Sure gain instead of the bet (%)",
-                "A 50/50 bet: your savings rise 30% or fall 15%. The guaranteed gain you would take instead "
-                "(negative if you would pay to avoid the bet).")
+        percent("certainty_equivalent", "Smallest sure gain you'd take instead of the bet (%)",
+                "A 50/50 bet: your savings rise 30% or fall 15% (on average +7.5%). The smallest guaranteed gain you "
+                "would accept instead, the point where you can't choose (negative if you would pay to avoid the bet). "
+                "If you only know which you'd pick, use 'Sure gain or the bet?' below.")
     with st.expander("Other ways to describe your risk tolerance (any of these count)"):
         c, d = st.columns(2)
         with c:
@@ -177,6 +180,12 @@ with section("Risk tolerance", "Willingness to take risk."):
         with d:
             number("self_rating", "Your own rating, 1 (cautious) to 10 (aggressive)", placeholder="1-10")
             number("max_loss_dollars", "Largest loss in a bad year, in dollars", step=1000, placeholder="Dollars")
+        choices = tuple(risk.BET_PREFERENCES)
+        st.selectbox("Sure gain or the bet? Offered a sure, smaller gain or a riskier chance at a bigger one, you "
+                     "usually pick…", choices, format_func=BET_LABELS.get,
+                     index=None if profile.get("bet_preference") is None else choices.index(profile.get("bet_preference")),
+                     placeholder="Not set", key=persist.wkey("set-bet_preference"), on_change=save,
+                     args=("bet_preference", persist.wkey("set-bet_preference")))
     tolerance = profile.risk_tolerance()
     with ui.card("tolerance"):
         note = f"{tolerance:.1f} of 10" if tolerance is not None else "Not given: average (5.5) assumed"

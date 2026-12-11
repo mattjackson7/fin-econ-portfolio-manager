@@ -58,7 +58,7 @@ class PortfolioSource(Protocol):
     def risk_measures(self, confidence: float, horizon_days: int) -> RiskMeasures | None: ...
     def fx_exposure(self, which: str = "current") -> FxExposure | None: ...
     def scenario(self, preset: str | None = None, shock: dict | None = None, co_move: bool = True,
-                 portfolio: str = "current") -> ScenarioOutcome | None: ...  # a copy; never changes the portfolio
+                 portfolio: str = "optimized") -> ScenarioOutcome | None: ...  # a copy; never changes the portfolio
     def fund_detail(self, ticker: str) -> FundDetail | None: ...
 
     # Proposals, evidence and analysis
@@ -88,7 +88,7 @@ class NotConnected:
     def risk_free(self): return None
     def risk_measures(self, confidence, horizon_days): return None
     def fx_exposure(self, which="current"): return None
-    def scenario(self, preset=None, shock=None, co_move=True, portfolio="current"): return None
+    def scenario(self, preset=None, shock=None, co_move=True, portfolio="optimized"): return None
     def fund_detail(self, ticker): return None
     def proposed_trades(self): return []
     def benchmark_comparison(self): return None

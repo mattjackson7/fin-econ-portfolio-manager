@@ -1,5 +1,5 @@
 {
-  "run_on": "2026-12-07",
+  "run_on": "2026-12-11",
   "market": {
     "as_of": "2026-12-07",
     "fall_from_1y_high": -0.0762,
@@ -16,7 +16,7 @@
     {
       "client": "Young professional",
       "due": null,
-      "fall_since_last_review": 0.0507,
+      "fall_since_last_review": 0.0491,
       "last_review": "2026-11-23",
       "rule_move_since_last_review": 0.0,
       "trading_days_to_next_quarterly_review": 53
@@ -24,7 +24,7 @@
     {
       "client": "Near-retiree",
       "due": null,
-      "fall_since_last_review": -0.0228,
+      "fall_since_last_review": -0.0205,
       "last_review": "2026-10-07",
       "rule_move_since_last_review": 0.18,
       "trading_days_to_next_quarterly_review": 20
@@ -32,7 +32,7 @@
     {
       "client": "ESG-focused investor",
       "due": null,
-      "fall_since_last_review": -0.0408,
+      "fall_since_last_review": -0.0407,
       "last_review": "2026-10-07",
       "rule_move_since_last_review": 0.18,
       "trading_days_to_next_quarterly_review": 20
@@ -55,8 +55,8 @@
     }
   ],
   "data_age_days": {
-    "prices": 0,
-    "macro": 68
+    "prices": 4,
+    "macro": 72
   },
   "alerts": []
 }

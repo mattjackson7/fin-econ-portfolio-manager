@@ -89,6 +89,20 @@ def horizon(goals, current_age, rate=REAL_DISCOUNT_RATE) -> float:
     return float((t * pv).sum() / pv.sum())
 
 
+def near_term_weight(goals, current_age, full_at: float, rate=REAL_DISCOUNT_RATE) -> float | None:
+    """Takes goals, an age and a number of years; returns how near the money is on average: each payment counts
+    max(0, 1 - years until it is paid / full_at) (1 if due now, 0 at full_at years or later), averaged with
+    weights equal to the payments' values today. None if there are no future payments. Unlike the average
+    horizon, a goal due soon keeps its full weight however far away the others are."""
+    t, a = _all_flows(goals, current_age)
+    if len(t) == 0:
+        return None
+    pv = a / (1 + rate) ** t
+    if pv.sum() <= 0:
+        return None
+    return float((pv * np.clip(1 - t / full_at, 0.0, 1.0)).sum() / pv.sum())
+
+
 def required_return(wealth, annual_savings, savings_years, goals, current_age,
                     essential_only=False, low=-0.05, high=0.30) -> float | None:
     """Takes the client's resources and goals; returns the constant real annual return

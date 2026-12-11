@@ -2,7 +2,10 @@
 the browser by services/persist.py) so the assistant can read it and open a chart there.
 
     {"preset": "rates_up_3" | None, "shock": {...custom shock...}, "co_move": True,
-     "portfolio": "current" | "optimized"}
+     "portfolio": "optimized" | "current"}
+
+"optimized" (the default) is the portfolio the assistant presents and every goal chance is planned on;
+"current" is the demo account's holdings today, which drift from it between reviews.
 
 A preset (models/shocks.PRESETS) wins over the custom shock. Nothing here touches the portfolio.
 """
@@ -14,7 +17,7 @@ from models.shocks import PRESETS, clean_shock
 
 STATE = "scenario_state"
 WIDGET_PREFIX = "scenario-"
-DEFAULT = {"preset": "rates_up_3", "shock": {}, "co_move": True, "portfolio": "current"}
+DEFAULT = {"preset": "rates_up_3", "shock": {}, "co_move": True, "portfolio": "optimized"}
 
 
 def clean(state) -> dict:
@@ -24,7 +27,7 @@ def clean(state) -> dict:
     return {"preset": preset if preset in PRESETS else None,
             "shock": clean_shock(state.get("shock") if isinstance(state.get("shock"), dict) else {}),
             "co_move": bool(state.get("co_move", True)),
-            "portfolio": "optimized" if state.get("portfolio") == "optimized" else "current"}
+            "portfolio": "current" if state.get("portfolio") == "current" else "optimized"}
 
 
 def get() -> dict:

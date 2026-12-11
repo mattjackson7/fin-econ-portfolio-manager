@@ -58,6 +58,11 @@ class IndividualProfile:
     outside_assets: dict = field(default_factory=dict)  # {kind: dollars}, kinds in personal.OUTSIDE_KINDS
     short_term_withdrawals: bool | None = None  # will draw on the account for expenses in the next 36 months
     short_term_amount: float | None = None  # roughly how much, in total, over those 36 months
+    # Money the client might need at short notice: held in bonds as a reserve, not counted as spending.
+    short_notice_reserve: float = 0.0
+    # Funds the account type rules out (U.S. municipal bonds in a tax-sheltered account; models/personal.py),
+    # kept apart from excluded_tickers (the client's own choices) so each is explained as what it is.
+    account_excluded_tickers: frozenset[str] = frozenset()
     risk_capacity: str | None = None  # the client's own read of their capacity for loss: low, medium, high
     reinvest_dividends: bool = True
     # What each risk answer implies on the 1-10 scale ({kind: tolerance}), for explaining the

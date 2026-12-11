@@ -15,8 +15,16 @@ the reference portfolio's reward per unit of risk), which gives most of the form
                        lambda = Sharpe / volatility
   stock_share          the share in stocks they'd like. Volatility is about share x stock
                        volatility:  lambda = Sharpe / (share x STOCK_VOLATILITY)
-  certainty_equivalent the guaranteed gain they'd take instead of a 50/50 bet (savings +30% / -15%).
-                       By definition of risk aversion:  lambda = 2 x (expected gain - certain gain) / variance
+  certainty_equivalent the smallest guaranteed gain they'd accept instead of a 50/50 bet (savings +30% /
+                       -15%), i.e. the gain at which they can't choose between the two. By definition of
+                       risk aversion:  lambda = 2 x (expected gain - certain gain) / variance.
+                       "I'd take a sure 2% over the bet" is NOT this number: it only says their indifference
+                       point is at or below 2% (and a sure 2% is already a lot to give up: the bet averages
+                       +7.5%), so recording 0.02 would read them as aggressive. Record bet_preference instead.
+  bet_preference       which they'd usually pick when offered a sure, smaller gain or a riskier chance at a
+                       bigger one (always_sure, usually_sure, either, usually_bet, always_bet): a description
+                       of themselves in words, converted like a self-rating (always_sure = 2.5 on the 1-10
+                       scale, each step 1.5 points, always_bet = 8.5)
   self_rating          how they rate themselves from 1 (very cautious) to 10 (very aggressive),
                        converted with the dashboard's 1-10 scale (spec.tolerance_to_risk_aversion)
 
@@ -44,13 +52,18 @@ KINDS = {
     "max_loss": "Largest fall in their savings they could live with in a really bad (1-in-20) year, as a fraction (0.2 = 20%).",
     "target_return": "The yearly return they hope for, as a fraction (0.08 = 8% a year).",
     "stock_share": "The share of their money they'd like in stocks, as a fraction (0.7 = 70%).",
-    "certainty_equivalent": "For a 50/50 bet where their savings rise 30% or fall 15%, the guaranteed gain they'd "
-                            "take instead, as a fraction (negative if they'd pay to avoid the bet).",
+    "certainty_equivalent": "For a 50/50 bet where their savings rise 30% or fall 15%, the SMALLEST guaranteed gain "
+                            "they'd accept instead (where they're torn between the two), as a fraction (negative if "
+                            "they'd pay to avoid the bet). Not for 'I'd take the sure X%': use bet_preference.",
     "self_rating": "How they rate their own risk tolerance from 1 (very cautious) to 10 (very aggressive).",
+    "bet_preference": "Which they'd usually pick, a sure smaller gain or a riskier chance at a bigger one: "
+                      "always_sure, usually_sure, either, usually_bet or always_bet.",
     "target_volatility": "The yearly ups and downs (standard deviation) they're comfortable with, as a fraction.",
     "max_loss_dollars": "Largest fall in a bad year they could live with, in dollars.",
 }
 MEASURES = tuple(KINDS)
+# bet_preference answers, from most cautious, as points on the 1-10 self-rating scale
+BET_PREFERENCES = {"always_sure": 2.5, "usually_sure": 4.0, "either": 5.5, "usually_bet": 7.0, "always_bet": 8.5}
 
 
 def _clip(lam: float) -> float:
@@ -92,10 +105,16 @@ def from_self_rating(rating: float) -> float:
     return _clip(tolerance_to_risk_aversion(rating))
 
 
+def from_bet_preference(choice: str) -> float:
+    """Takes which the client usually picks, a sure gain or the bet (a BET_PREFERENCES key); returns lambda,
+    read like a self-rating."""
+    return from_self_rating(BET_PREFERENCES[choice])
+
+
 CONVERT = {
     "max_loss": from_max_loss, "target_return": from_target_return, "stock_share": from_stock_share,
     "certainty_equivalent": from_certainty_equivalent, "self_rating": from_self_rating,
-    "target_volatility": from_target_volatility,
+    "bet_preference": from_bet_preference, "target_volatility": from_target_volatility,
 }
 
 

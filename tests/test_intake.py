@@ -75,7 +75,10 @@ def test_preferences_become_constraints():
     assert p.min_esg_score == 80
     assert p.excluded_tickers == set(UNIVERSE.index[UNIVERSE["category"].isin(["emerging_equity", "gold"])])
     assert {"EEM", "VWO", "GLD"} <= p.excluded_tickers
-    assert any(g.name == "Emergency reserve" and g.start == 26 for g in p.goals)
+    # money needed at short notice is a reserve held in bonds, not spending: never a goal (Bug 1: counted twice)
+    assert p.short_notice_reserve == 10_000 and not any("reserve" in g.name.lower() for g in p.goals)
+    spec = profile_to_spec(p)
+    assert spec.bucket_bounds["bonds"][0] == pytest.approx(10_000 / YOUNG_PROFESSIONAL["investable_assets"])
 
 
 def test_incomplete_intake_cannot_build_a_profile():

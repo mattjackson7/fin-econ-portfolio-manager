@@ -69,6 +69,10 @@ def main() -> None:
         "## Impact of Fed scenarios on each client",
         "", to_markdown(table, percent_cols=tuple(table.columns)), "",
         "## Bond funds: estimated loss per 1-point rise in the 10-year yield (matches duration)",
+        "",
+        "The regression on past quarters, for comparison. Scenarios use each fund's published duration instead "
+        "(`data/bond_durations.csv`): fund by fund the regression is noisy (near-identical funds disagree and "
+        "estimates under |t| = 2 drop to zero), while duration moves look-alike funds together and longer funds more.",
         "", to_markdown(bond_table.astype(float), decimals=2), "",
     ]
     (OUT / "fed_link.md").write_text("\n".join(md))

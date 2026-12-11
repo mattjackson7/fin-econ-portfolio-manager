@@ -32,8 +32,10 @@ from models.frontier import (
 from models.intake import is_complete, to_profile
 from models.macro import estimate_sensitivities, load_macro, market_betas, scenario_betas, scenario_impact, standard_scenarios
 from models.metrics import performance_summary, tbill_returns
-from models.portfolio import REFERENCE_MIX, InfeasibleSpec, build_portfolio, make_client_strategy, usable_spec
-from models.projection import goal_probabilities, growth_projection, real_return, simulate
+from models.portfolio import (
+    REFERENCE_MIX, InfeasibleSpec, build_portfolio, make_client_strategy, mix_words, usable_spec,
+)
+from models.projection import goal_probabilities, growth_projection, nominal_amount, real_return, simulate
 from models.policy_rule import cash_rate_for_horizon
 from models.rates import market_risk_free
 from models.spec import profile_to_spec
@@ -143,11 +145,15 @@ def _client(intake_json: str, risk_free: float) -> ClientFigures:
     # Projections run for years, so cash earns the Fed project's rule rate averaged over the client's
     # horizon (models/policy_rule.py), not today's T-bill yield; the excess return stays the same.
     cash = cash_rate_for_horizon(spec.stats.get("horizon_years", 20), fallback=risk_free)
+    # Every forward-looking figure (goal chances, projections, the Scenarios page's "before", the assistant's
+    # what-ifs) is planned on ONE portfolio: the target, the portfolio the manager recommends and rebalances to.
+    # The demo account's drifted holdings are shown as such, never used to plan. Same inputs as
+    # models/whatif.build_plan, so the assistant's what-if baseline gives exactly these chances.
     # Dividends paid out instead of reinvested (optional choice) leave the account, so it grows more slowly.
-    payout = 0.0 if prof.reinvest_dividends else personal.payout_yield(account.weights, universe)
-    long_run_return = cash + current_rr["expected_return"] - risk_free - payout
+    payout = 0.0 if prof.reinvest_dividends else personal.payout_yield(result.weights, universe)
+    long_run_return = cash + target_rr["expected_return"] - risk_free - payout
     sim = simulate(prof.wealth, prof.goals, prof.age, real_return(long_run_return),
-                   current_rr["volatility"], max(HORIZONS), prof.annual_savings, savings_years)
+                   target_rr["volatility"], max(HORIZONS), prof.annual_savings, savings_years)
     scenarios = {name: scenario_impact(m["betas"], account.weights, shock)["portfolio"]
                  for name, shock in standard_scenarios().items()}
     return ClientFigures(
@@ -247,8 +253,12 @@ def _scenario(intake_json: str, risk_free: float, preset: str | None, shock_json
                    prices=m["prices"], universe=u, factors=m["factors"], co_move=co_move)
     value = float(f.account.values.iloc[-1])
     plan = f.plan
+    # The optimized portfolio is planned exactly as everywhere else (same return, payout, seed and paths), so
+    # its "before" chances are the ones the assistant and My Profile show.
+    payout = plan["payout_yield"] if which == "optimized" else (
+        0.0 if not plan["payout_yield"] else personal.payout_yield(w, u))
     args = dict(goals=plan["goals"], age=plan["age"], expected_return=real_return(
-                    plan["long_run_cash_rate"] + rr["expected_return"] - f.risk_free - plan["payout_yield"]),
+                    plan["long_run_cash_rate"] + rr["expected_return"] - f.risk_free - payout),
                 volatility=rr["volatility"], years=max(HORIZONS), annual_savings=plan["savings"],
                 savings_years=plan["savings_years"])
     # Goal chances are planned from the amount the client has today (as everywhere else), not the demo
@@ -276,7 +286,7 @@ def _scenario(intake_json: str, risk_free: float, preset: str | None, shock_json
         history=f.account.values.copy(),
         base=_projection(growth_projection(base, SCENARIO_YEARS), year),
         shocked=_projection(growth_projection(hit, SCENARIO_YEARS), year),
-        goals=tuple(GoalChange(n, before[n], after[n]) for n in before if not n.startswith("Emergency")),
+        goals=tuple(GoalChange(n, before[n], after[n]) for n in before),
     )
 
 
@@ -387,14 +397,15 @@ class ModelSource:
                           explanation=tuple(e["explanation"]))
 
     def scenario(self, preset: str | None = None, shock: dict | None = None, co_move: bool = True,
-                 portfolio: str = "current") -> ScenarioOutcome | None:
+                 portfolio: str = "optimized") -> ScenarioOutcome | None:
         """A shock (a preset key from models/shocks.PRESETS, or a custom shock) applied to a copy of the
-        current or optimized portfolio. Returns None until the profile is complete."""
+        optimized portfolio (the one the assistant presents; the default) or the demo account's current
+        holdings. Returns None until the profile is complete."""
         key = self._key()
         if key is None or _market()["shock_betas"] is None or self._figures() is None:
             return None
         return _scenario(key, _market_rate().rate, preset, json.dumps(shocks.clean_shock(shock), sort_keys=True),
-                         bool(co_move), "optimized" if portfolio == "optimized" else "current")
+                         bool(co_move), "current" if portfolio == "current" else "optimized")
 
     def fund_info(self, tickers=None, category=None) -> list[dict]:
         """For the assistant: facts about funds in the universe (by ticker or category), and the
@@ -572,8 +583,19 @@ class ModelSource:
                                 annual_return=p["median_return"])
 
     def goal_outlook(self, intake: dict) -> list[GoalOutlook]:
+        """Each goal's chance on the plan, with the goal in today's dollars and in the dollars of the year it is
+        paid (the chances are after inflation, so a goal is met only if it keeps its buying power)."""
         f = self._figures()
-        return [] if f is None else [GoalOutlook(name=n, probability=p) for n, p in f.goals]
+        if f is None:
+            return []
+        out, age, this_year = [], f.plan["age"], date.today().year
+        for (name, p), g in zip(f.goals, f.plan["goals"]):
+            years = max(float(g.start) - age, 0.0)
+            out.append(GoalOutlook(name=name, probability=p, amount=float(g.amount), start_age=float(g.start),
+                                   end_age=None if g.end is None else float(g.end), payments_per_year=g.payments_per_year,
+                                   essential=g.essential, amount_then=nominal_amount(g.amount, years),
+                                   year_paid=this_year + int(round(years))))
+        return out
 
     # ---- Proposals, evidence and analysis ----
     def proposed_trades(self) -> list[ProposedTrade]:
@@ -623,8 +645,7 @@ class ModelSource:
             return None
         u = _market()["universe"]
         mix = f.target.groupby(u.loc[f.target.index, "bucket"]).sum()
-        parts = ", ".join(f"{mix.get(b, 0):.0%} {label}" for b, label in
-                          (("equity", "stocks"), ("bonds", "bonds"), ("real_assets", "real assets")) if mix.get(b, 0) > 0)
+        parts = mix_words(mix, sep=", ")
         headline = (f"The manager recommends {parts} across {len(f.target)} funds: an expected return of "
                     f"{f.target_rr['expected_return']:.1%} a year with volatility of {f.target_rr['volatility']:.1%}.")
         return Assessment(headline=headline, detail=" ".join(f.explanation), source="model")

@@ -161,13 +161,13 @@ class ScenarioSource:
         proj = GrowthProjection(years=(2026, 2027), median=(100.0, 104.0), lower=(90.0, 92.0), upper=(110.0, 118.0),
                                 likelihood=0.8, annual_return=0.04)
         self.outcome = ScenarioOutcome(
-            name="Rates +3 pts", description="The Fed raises rates.", portfolio="current", impact=-0.09,
+            name="Rates +3 pts", description="The Fed raises rates.", portfolio="optimized", impact=-0.09,
             value_before=100_000.0, funds=(FundImpact("SPY", "S&P 500", 0.6, -0.12, -0.072),),
             factors=(FactorImpact("Policy rate", "+3.00 pts", -0.09),), explanation=("A linear estimate.",),
             kind="factor", base=proj, shocked=proj, goals=(GoalChange("Retirement income", 0.8, 0.75),))
         self.calls = []
 
-    def scenario(self, preset=None, shock=None, co_move=True, portfolio="current"):
+    def scenario(self, preset=None, shock=None, co_move=True, portfolio="optimized"):
         self.calls.append((preset, shock, co_move, portfolio))
         return self.outcome
 
@@ -179,11 +179,11 @@ def test_a_rates_question_draws_a_scenario_chart_and_the_api_sees_only_its_own_k
                         reply("You're welcome."))
     messages = [{"role": "user", "content": "What happens if interest rates rise 3%?"}]
     assistant.run_turn(client, "m", messages, source)
-    assert source.calls == [("rates_up_3", {}, True, "current")]
+    assert source.calls == [("rates_up_3", {}, True, "optimized")]  # the portfolio every other page shows
     tool_result = json.loads(messages[2]["content"])
     assert tool_result["immediate_return"] == -0.09 and "_attachment" not in tool_result
     assert messages[-1]["attachments"] == [{"kind": "scenario", "preset": "rates_up_3", "shock": {},
-                                            "co_move": True, "portfolio": "current"}]
+                                            "co_move": True, "portfolio": "optimized"}]
     messages.append({"role": "user", "content": "Thanks"})
     assistant.run_turn(client, "m", messages, source)
     for sent in client.sent:
@@ -193,6 +193,39 @@ def test_a_rates_question_draws_a_scenario_chart_and_the_api_sees_only_its_own_k
 
 def test_a_custom_shock_needs_a_factor(session):
     assert "error" in assistant.call_tool("run_scenario", {"shock": {"oil": 0}}, ScenarioSource())
-    out = assistant.call_tool("run_scenario", {"shock": {"oil": 0.5, "equity": -0.1}, "portfolio": "optimized"},
-                              ScenarioSource())
-    assert out["_attachment"]["shock"] == {"oil": 0.5, "equity": -0.1} and out["portfolio"] == "current"
+    source = ScenarioSource()
+    out = assistant.call_tool("run_scenario", {"shock": {"oil": 0.5, "equity": -0.1}, "portfolio": "current"}, source)
+    assert out["_attachment"]["shock"] == {"oil": 0.5, "equity": -0.1} and source.calls[-1][3] == "current"
+
+
+def test_the_portfolio_tool_gives_whole_percents_and_goals_in_todays_dollars(session):
+    """Review issues 2-3: the assistant quotes the optimizer's mix in whole percents that add up to 100, and
+    goals with their amount in today's dollars and in the dollars of the year paid."""
+    from services.contracts import DecisionTrail, GoalOutlook, Slice
+
+    class Source:
+        def problem(self): return None
+        def assessment(self): return None
+        def optimization(self, intake): return None
+        def holdings(self): return []
+        def proposed_trades(self): return []
+
+        def decision_trail(self):
+            return DecisionTrail(steps=(), mix=(Slice("equity", 0.334), Slice("bonds", 0.333), Slice("real_assets", 0.333)),
+                                 top=(("SPY", "S&P 500", 0.334), ("AGG", "Bonds", 0.333), ("GLD", "Gold", 0.333)))
+
+        def goal_outlook(self, intake):
+            return [GoalOutlook(name="Lump sum", probability=0.904, amount=400_000, start_age=55, essential=True,
+                                amount_then=594_379, year_paid=2046),
+                    GoalOutlook(name="Retirement income", probability=0.6, amount=45_000, start_age=67, end_age=82,
+                                payments_per_year=1, amount_then=45_000, year_paid=2026)]
+
+    session["intake"].update({"age": 35, "investable_assets": 150_000})
+    out = assistant.call_tool("get_portfolio", {}, Source())
+    assert out["target_mix_in_words"] == "34% stocks, 33% bonds, 33% real assets"
+    assert sum(out["target_mix_percent"].values()) == 100 == sum(out["target_holdings_percent"].values())
+    lump, income = out["goals"]
+    assert lump == {"name": "Lump sum", "chance_met": 0.904, "amount_in_todays_dollars": 400_000, "paid": "once, at age 55",
+                    "first_payment_in_dollars_of_2046": 594_379, "must_have": True}
+    assert income["paid"] == "a year from age 67 to 82"
+    assert any("today's dollars" in n for n in out["notes"])

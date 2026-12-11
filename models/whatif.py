@@ -36,13 +36,15 @@ from models.intake import is_complete, missing, set_values, to_profile
 from models.personal import payout_yield
 from models.policy_rule import cash_rate_for_horizon
 from models.portfolio import build_portfolio, usable_spec
-from models.projection import INFLATION_ASSUMPTION, simulate
+from models.projection import INFLATION_ASSUMPTION, N_PATHS as PLAN_PATHS, simulate
 from models.spec import profile_to_spec
 
 CONFIDENCE = 0.80  # "affordable" = met in at least 80% of simulated futures
-N_PATHS = 1000  # per simulation; solving runs many
+# The same simulated futures as the dashboard (models/projection.simulate's defaults, 20 years at least): the
+# current plan's chances here are exactly the ones get_portfolio, My Profile and the Scenarios page show.
+N_PATHS = PLAN_PATHS
 SEED = 0  # the same random futures every time, so plans are compared fairly
-HORIZONS = (10, 20)  # years at which projected wealth is reported
+HORIZONS = (10, 20)  # years at which projected wealth is reported (the last is also the simulation's minimum)
 MAX_AGE = 100
 ASSUMPTIONS = ("expected_return", "volatility", "inflation", "first_year_return", "pause_savings", "market_shocks")
 MAX_REBUILDS = 3  # times the plan is rebuilt at the answer and the search repeated

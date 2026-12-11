@@ -15,6 +15,7 @@ chosen = state.get()
 ui.page_header("Scenarios", "Runs on a copy. Your real portfolio never changes.")
 
 CUSTOM = "custom"
+PORTFOLIO_LABELS = {"optimized": "Optimized", "current": "Current"}
 SHOCKS = [k for k, p in PRESETS.items() if not p.crisis]
 REPLAYS = [k for k, p in PRESETS.items() if p.crisis]
 # Custom sliders: (shock key, slider min, max, step). Points for rates and spreads, percent otherwise.
@@ -76,8 +77,12 @@ if preset == CUSTOM:
 ui.gap(8)
 head, control = st.columns([1.4, 1], vertical_alignment="bottom")
 with control, st.container(horizontal=True, horizontal_alignment="right"):
-    portfolio = st.segmented_control("Portfolio", ["current", "optimized"], format_func=str.capitalize, required=True,
-                                     key=key("portfolio"), label_visibility="collapsed")
+    # Optimized first: the portfolio the assistant presents and every goal chance is planned on.
+    portfolio = st.segmented_control("Portfolio", ["optimized", "current"], format_func=PORTFOLIO_LABELS.get,
+                                     required=True, key=key("portfolio"), label_visibility="collapsed",
+                                     help="Optimized: the recommended portfolio (the one the Assistant describes). "
+                                          "Current: the demo account's holdings today, which drift from it between "
+                                          "quarterly reviews.")
 co_move = st.session_state.get(key("co_move"), True)
 state.put({"preset": None if preset == CUSTOM else preset, "shock": shock, "co_move": co_move,
            "portfolio": portfolio})

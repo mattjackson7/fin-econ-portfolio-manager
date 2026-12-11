@@ -43,6 +43,12 @@ CRYPTO_CAP = 0.10
 # they said (willingness) and this (capacity).
 CAPACITY_FUNDED_LOW, CAPACITY_AT_LOW = 0.5, 3.0
 CAPACITY_FUNDED_HIGH, CAPACITY_AT_HIGH = 1.2, 10.0
+# ... but that limit protects money needed SOON: a loss just before a must-have payment can't be made up. The
+# further away a payment is, the more time there is to recover and to close a gap by saving more or adjusting
+# the goal, while holding fewer stocks would only lower the chance of reaching a distant goal. So each must-have
+# payment counts in full at 0 years, in proportion to the time left, and not at all at CAPACITY_HORIZON years or
+# more (the same 30-year line as the stock limit), averaged by the payments' values today (must_have_nearness).
+CAPACITY_HORIZON = 30
 
 # Endowments keep this many years of spending in bonds so they never sell stocks in a crash
 # to make payouts.
@@ -119,6 +125,28 @@ def capacity_tolerance(funded: float) -> float:
                            [CAPACITY_AT_LOW, CAPACITY_AT_HIGH]))
 
 
+def near_term_share(horizon_years: float) -> float:
+    """Takes a number of years until money is needed; returns how much of the funding limit on risk applies to
+    it: 1 for money needed now, falling in a straight line to 0 at CAPACITY_HORIZON years."""
+    return float(min(max(1.0 - horizon_years / CAPACITY_HORIZON, 0.0), 1.0))
+
+
+def must_have_nearness(goals, age: float, horizon_years: float) -> float:
+    """Takes the goals, the client's age and their horizon; returns how much of the funding limit on risk applies:
+    near_term_share of each must-have payment, averaged by the payments' values today (goals.near_term_weight).
+    A goal due soon keeps its full weight however far away retirement is. Without must-have payments, the
+    horizon's share."""
+    essential = [goal for goal in goals if goal.essential]
+    near = g.near_term_weight(essential, age, CAPACITY_HORIZON) if essential else None
+    return near_term_share(horizon_years) if near is None else near
+
+
+def horizon_capacity(capacity: float, near: float) -> float:
+    """Takes the 1-10 capacity from funding alone and how near the must-have money is (must_have_nearness, 0-1);
+    returns the capacity used: the funding limit in full for money needed now, none for money 30+ years away."""
+    return float(CAPACITY_AT_HIGH - (CAPACITY_AT_HIGH - capacity) * min(max(near, 0.0), 1.0))
+
+
 def _default_buckets(eq_cap: float) -> dict[str, tuple[float, float]]:
     """Takes an equity cap; returns bucket bounds with bonds taking whatever is left."""
     return {"equity": (0.0, eq_cap), "bonds": (0.0, 1.0), "real_assets": (0.0, REAL_ASSETS_CAP),
@@ -140,6 +168,7 @@ EVIDENCE_LABELS = {
     "stock_share": "share in stocks",
     "certainty_equivalent": "the 50/50 bet",
     "self_rating": "self-rating",
+    "bet_preference": "sure gain or bet",
 }
 
 
@@ -151,11 +180,78 @@ RELAXED_NOTE = ("Your personal details asked for tighter asset-class limits than
                 "rules (ESG, exclusions, fund caps), so the standard limits are used instead.")
 
 
+def _withdrawing(p: IndividualProfile) -> bool:
+    """True if the client will draw on the account for expenses over the next 36 months."""
+    return not (p.short_term_withdrawals is False or (p.short_term_withdrawals is None and not p.short_term_amount))
+
+
+def _due_soon(p: IndividualProfile) -> tuple[float, float]:
+    """Takes an individual's profile; returns (must-have payments due from the account in the next 3 years, each
+    counted once, including any withdrawals added as SHORT_TERM_GOAL; the minimum share to hold in bonds for them
+    and any short-notice reserve)."""
+    due = personal.due_within([goal for goal in p.goals if goal.essential], p.age, personal.SHORT_TERM_YEARS)
+    floor = personal.short_term_floor(p.short_term_withdrawals, p.short_term_amount, p.wealth,
+                                      p.short_notice_reserve, due)
+    return due, floor
+
+
+def _near_term_step(p: IndividualProfile) -> dict | None:
+    """Takes an individual's profile; returns a trace step saying what money is needed in the next three years and
+    how it is counted (the 36-month total overlaps the goals due then, so it is counted once; money needed at
+    short notice is a reserve, not spending) and held (in bonds, up to MAX_SHORT_TERM_FLOOR), or None if none is."""
+    reserve = p.short_notice_reserve or 0.0
+    amount = p.short_term_amount if _withdrawing(p) else None
+    n = personal.SHORT_TERM_YEARS
+    dated = [goal for goal in p.goals if goal.name != personal.SHORT_TERM_GOAL]
+    names = [goal.name for goal in dated if goal.essential and personal.due_within([goal], p.age, n) > 0]
+    due_goals = personal.due_within([goal for goal in dated if goal.essential], p.age, n)
+    total, floor = _due_soon(p)
+    if not (amount or reserve or total or floor):
+        return None
+    parts, value = [], []
+    if amount:
+        due = personal.due_within(dated, p.age, n)
+        extra = personal.short_term_extra(amount, due)
+        listed = ", ".join(goal.name for goal in dated if personal.due_within([goal], p.age, n) > 0)
+        if due and not extra:
+            parts.append(f"Your {_money(amount)} of withdrawals over the next 36 months is the same money as the "
+                         f"{_money(due)} of goals already due in those years ({listed}), so it is counted once, not "
+                         "added on top.")
+        elif due:
+            parts.append(f"Of your {_money(amount)} of withdrawals over the next 36 months, {_money(due)} is goals "
+                         f"already due in those years ({listed}); only the other {_money(extra)} is added, as "
+                         f"'{personal.SHORT_TERM_GOAL}'.")
+        else:
+            parts.append(f"Your {_money(amount)} of withdrawals over the next 36 months is a must-have goal, "
+                         f"'{personal.SHORT_TERM_GOAL}', spread over the {n} years.")
+    elif due_goals:
+        parts.append(f"{_money(due_goals)} of your must-have goals is paid from this account in the next {n} years "
+                     f"({', '.join(names)}).")
+    if total:
+        value.append(f"{_money(total)} due")
+    if reserve:
+        parts.append(f"The {_money(reserve)} you might need at short notice is a reserve: it is held in bonds so it "
+                     "can be sold without a loss, but not counted as spending on top of your goals.")
+        value.append(f"{_money(reserve)} reserve")
+    if floor > 0:
+        capped = floor >= personal.MAX_SHORT_TERM_FLOOR - 1e-9
+        assumed = p.short_term_withdrawals is True and p.short_term_amount is None and not total
+        parts.append(f"So at least {floor:.0%} of the account is held in bonds"
+                     + (f" ({personal.DEFAULT_SHORT_TERM_FLOOR:.0%} assumed, as no amount was given)" if assumed else "")
+                     + (f" (the most it ever sets aside is {personal.MAX_SHORT_TERM_FLOOR:.0%})" if capped else "")
+                     + ": money you'll spend soon can't wait for stocks to recover from a crash.")
+        value.append(f"≥ {floor:.0%} in bonds")
+    return step("near_term", "Money needed in the next 3 years", "; ".join(value) or "none", " ".join(parts),
+                "bond floor = (must-have payments due in 3 years + short-notice reserve) ÷ invested, at most "
+                f"{personal.MAX_SHORT_TERM_FLOOR:.0%}; a 36-month withdrawal total is counted once: added = max(0, "
+                "total − goal payments due in those 3 years)")
+
+
 def _personal_limits(p: IndividualProfile, buckets: dict) -> tuple[list[str], list[str]]:
     """Takes an individual's profile and their bucket bounds; applies the optional personal details
-    (models/personal.py) to the bounds in place. Returns (a sentence for each limit changed, other
-    notes such as the contribution check). With none of the details given, nothing changes and both
-    lists are empty."""
+    (models/personal.py) and the bond floor for money due in the next 3 years to the bounds in place. Returns
+    (a sentence for each limit changed, other notes such as the contribution check). With none of the details
+    given and no must-have payment due in the next 3 years, nothing changes and both lists are empty."""
     reasons = []
     held = personal.outside_exposure(p.outside_assets)
     for bucket, name in (("real_assets", "real assets (gold and property)"), ("crypto", "crypto")):
@@ -170,11 +266,18 @@ def _personal_limits(p: IndividualProfile, buckets: dict) -> tuple[list[str], li
         buckets["equity"] = (lo, new)
         reasons.append(f"Equity limited to {new:.0%} (from {hi:.0%}): stocks or a business you hold elsewhere "
                        "already tie part of your wealth to the stock market.")
-    floor = personal.short_term_floor(p.short_term_withdrawals, p.short_term_amount, p.wealth)
+    due, floor = _due_soon(p)
     if floor > 0:
         buckets["bonds"] = (max(buckets["bonds"][0], floor), buckets["bonds"][1])
-        reasons.append(f"At least {floor:.0%} in bonds: money you expect to take out over the next "
-                       f"{personal.SHORT_TERM_YEARS} years, so withdrawals never force selling stocks in a crash.")
+        what = []
+        if due:
+            what.append(f"the {_money(due)} of must-have payments due in the next {personal.SHORT_TERM_YEARS} years")
+        elif _withdrawing(p):
+            what.append(f"money you expect to take out over the next {personal.SHORT_TERM_YEARS} years")
+        if p.short_notice_reserve:
+            what.append(f"the {_money(p.short_notice_reserve)} you might need at short notice")
+        reasons.append(f"At least {floor:.0%} in bonds: {' and '.join(what)}, so paying it never forces "
+                       "selling stocks in a crash.")
     notes = []
     if not p.reinvest_dividends:
         notes.append("Dividends and interest are paid out to you, not reinvested. This doesn't change the mix; "
@@ -203,6 +306,9 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
     if p.risk_evidence:
         parts = "; ".join(f"{EVIDENCE_LABELS.get(k, k)} → {v:.1f}" for k, v in p.risk_evidence.items())
         detail = f"From your answers: {parts}. Averaged."
+        if "stock_share" in p.risk_evidence:
+            detail += (" The share in stocks you'd like is one sign of your comfort with risk, averaged with the "
+                       "others; it is not a limit (a hard stock limit is a separate setting).")
     else:
         detail = "No risk answers given, so the market's average is assumed. Tell the assistant to change it."
     trace.append(step("willingness", "Willingness to take risk", f"{p.risk_tolerance:.1f} of 10", detail,
@@ -219,9 +325,15 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
                        f"its value, since it isn't set aside for these goals{debts}).")
     elif credit < 0:
         reasons.append(f"Debts outside this account take ${-credit:,.0f} from what could make up a loss.")
-    capacity = capacity_tolerance(funded)
+    funding_capacity = capacity_tolerance(funded)
+    essential = [goal for goal in p.goals if goal.essential]
+    # The funding limit protects money needed soon, so it applies payment by payment in proportion to how near
+    # each is (must_have_nearness): a 40-year goal is not protected by holding bonds, money due next year is.
+    hz_must = g.horizon(essential, p.age) if essential and g.present_value(essential, p.age) > 0 else hz
+    near = must_have_nearness(p.goals, p.age, hz)
+    capacity = horizon_capacity(funding_capacity, near)
     if p.goals:
-        must = [goal.name for goal in p.goals if goal.essential]
+        must = [goal.name for goal in essential]
         cost = g.present_value(p.goals, p.age, essential_only=True)
         future = g.savings_value(p.annual_savings, savings_years)
         outside = f" + {_money(credit)} credited for assets outside" if credit > 0 else (
@@ -231,14 +343,36 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
             f"{_money(p.wealth)} invested + {_money(future)} of future savings (today's value){outside}, against "
             f"{_money(cost)} needed today for the must-have goals: {', '.join(must) or 'none'}.",
             "funded = (assets + PV of savings) ÷ PV of must-have goals, at a 3% real rate"))
+    near_step = _near_term_step(p)
+    if near_step:
+        trace.append(near_step)
+    funding_words = (f"From funding alone: {funding_capacity:.1f} ({CAPACITY_FUNDED_LOW:.0%} funded → "
+                     f"{CAPACITY_AT_LOW:.0f}, {CAPACITY_FUNDED_HIGH:.0%}+ → {CAPACITY_AT_HIGH:.0f}).")
+    if funding_capacity >= CAPACITY_AT_HIGH - 1e-9:
+        capacity_detail = (f"Your money covers your must-have goals with room to spare, so it could absorb a large loss. "
+                           + funding_words)
+    else:
+        capacity_detail = (
+            f"{funding_words} That limit protects money needed soon, which can't wait for a loss to be made up: each "
+            f"must-have payment counts in full if due now, less the further away it is, and not at all "
+            f"{CAPACITY_HORIZON}+ years away, when there is time to recover and to close the gap by saving more or "
+            f"adjusting a goal. For yours ({hz_must:.0f} years away on average), ")
+        capacity_detail += (
+            "it applies in full." if near >= 1 - 1e-9 else
+            f"it applies {near:.0%}." if near > 0.005 else
+            "it doesn't apply.")
+        if near < 1 - 1e-9:
+            capacity_detail += (" Holding fewer stocks would not raise the chance of reaching a distant goal; it "
+                                "would lower it.")
     trace.append(step(
-        "capacity", "Capacity to take risk", f"{capacity:.1f} of 10",
-        f"The less of your goals your money covers, the less loss it can absorb: {CAPACITY_FUNDED_LOW:.0%} funded → "
-        f"{CAPACITY_AT_LOW:.0f}, {CAPACITY_FUNDED_HIGH:.0%}+ → {CAPACITY_AT_HIGH:.0f}.",
-        f"capacity = {CAPACITY_AT_LOW:.0f} + {CAPACITY_AT_HIGH - CAPACITY_AT_LOW:.0f} × (funded − "
-        f"{CAPACITY_FUNDED_LOW}) ÷ {CAPACITY_FUNDED_HIGH - CAPACITY_FUNDED_LOW:.1f}, kept within "
+        "capacity", "Capacity to take risk", f"{capacity:.1f} of 10", capacity_detail,
+        f"capacity = 10 − (10 − funding capacity) × nearness = 10 − (10 − {funding_capacity:.2f}) × {near:.2f}; "
+        f"nearness = value-weighted average over must-have payments of max(0, 1 − years until paid ÷ "
+        f"{CAPACITY_HORIZON}); funding capacity = {CAPACITY_AT_LOW:.0f} + {CAPACITY_AT_HIGH - CAPACITY_AT_LOW:.0f} × "
+        f"(funded − {CAPACITY_FUNDED_LOW}) ÷ {CAPACITY_FUNDED_HIGH - CAPACITY_FUNDED_LOW:.1f}, kept within "
         f"{CAPACITY_AT_LOW:.0f}–{CAPACITY_AT_HIGH:.0f}"))
-    limits = [(capacity, f"resources cover {funded:.0%} of essential goals, so a large loss could not be made up")]
+    limits = [(capacity, f"resources cover {funded:.0%} of essential goals due in {hz_must:.0f} years on average, so "
+                         "a large loss could not be made up in time")]
     if p.dependents:
         lowered = personal.dependent_capacity(capacity, p.dependents)
         who = f"{p.dependents} dependent{'s' if p.dependents > 1 else ''}"
@@ -268,10 +402,13 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         reasons.append(f"Risk tolerance {p.risk_tolerance:.1f} as stated; essential goals are {funded:.0%} funded.")
         binding = "willingness decides"
     lam = tolerance_to_risk_aversion(tolerance)
+    protect = (" Less risk here limits a loss that couldn't be made up before the money is needed; it does not "
+               "raise the chance of reaching a goal your money doesn't yet cover (saving more, a later date or a "
+               "smaller goal does that)." if binding == "capacity decides" else "")
     trace.append(step(
         "risk_used", "Risk level used", f"{tolerance:.1f} of 10 → λ = {lam:.2f}",
         f"The lower of willingness and capacity; here {binding}. It sets the optimizer's risk aversion λ: "
-        "higher λ, fewer stocks.",
+        "higher λ, fewer stocks." + protect,
         f"λ = {MARKET_RISK_AVERSION} × 2^(({MIDPOINT_TOLERANCE} − {tolerance:.2f}) ÷ {TOLERANCE_POINTS_PER_HALVING:.0f})"
         f" = {lam:.2f}"))
 
@@ -303,6 +440,13 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
     buckets = _default_buckets(eq_cap)
     standard = dict(buckets)
     limit_reasons, notes = _personal_limits(p, buckets)
+    # The total-risk cap follows the most the limits leave for stocks: with 20% that must stay in bonds, a plain
+    # 80/20 mix's risk. Otherwise the optimizer would make the rest riskier to make up for the bonds, and money
+    # held for spending soon would barely lower the portfolio's risk.
+    most_stocks = min(eq_cap, buckets["equity"][1], 1.0 - buckets["bonds"][0])
+    if most_stocks < eq_cap - 1e-9:
+        limit_reasons.append(f"Total risk is capped at a plain {most_stocks:.0%}/{1 - most_stocks:.0%} stock/bond mix's, "
+                             "so the rest of the money isn't made riskier to make up for it.")
     personal_step = step("personal_limits", "Limits from your personal details", f"{len(limit_reasons)} applied",
                          " ".join(limit_reasons)) if limit_reasons else None
     rules = [f"no fund above {p.max_weight:.0%}", "positions under 2% dropped",
@@ -311,10 +455,17 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         rules.append(f"average ESG score ≥ {p.min_esg_score:.0f}")
     if p.excluded_tickers:
         rules.append(f"{len(p.excluded_tickers)} funds excluded at your request")
+    sheltered = sorted(p.account_excluded_tickers - p.excluded_tickers)
+    if sheltered:
+        account = personal.ACCOUNT_TYPES.get(p.account_type, p.account_type)
+        rules.append(f"U.S. municipal bonds ({', '.join(sheltered)}) left out: their interest is free of U.S. federal "
+                     f"tax, which is worth nothing inside a {account}, so they would only earn less than similar bonds")
+        reasons.append(f"U.S. municipal bonds left out because the account is a {account}: their tax exemption is "
+                       "wasted in a tax-sheltered account.")
     rules_step = step("rules", "Diversification and preference rules", f"max {p.max_weight:.0%} per fund",
                       "Applied to every client: " + "; ".join(rules) + ".")
     unused = []
-    if p.account_type:
+    if p.account_type and not sheltered:
         unused.append("Account type: used to check your contribution limit, not to choose funds.")
     if p.annual_income is not None:
         unused.append("Income: only used for contribution limits. What you add each year (your savings) is what "
@@ -326,18 +477,20 @@ def individual_spec(p: IndividualProfile) -> PortfolioSpec:
         bucket_bounds=buckets,
         max_weight=p.max_weight,
         min_esg_score=p.min_esg_score,
-        excluded_tickers=p.excluded_tickers,
+        excluded_tickers=frozenset(p.excluded_tickers | p.account_excluded_tickers),
         reasons=reasons + limit_reasons + notes,
         stats={"horizon_years": hz, "funded_ratio": funded, "tolerance_used": tolerance,
-               "required_real_return": req, "willingness": p.risk_tolerance, "capacity": capacity},
+               "required_real_return": req, "willingness": p.risk_tolerance, "capacity": capacity,
+               "capacity_from_funding": funding_capacity, "must_have_horizon_years": hz_must,
+               "must_have_nearness": near},
         trace=trace + ([personal_step] if personal_step else []) + [rules_step],
         unused=unused,
-        risk_budget=eq_cap,
+        risk_budget=most_stocks,
     )
     if buckets != standard:
         relaxed = step("personal_limits", "Limits from your personal details", "not applied", RELAXED_NOTE)
         spec.fallback = replace(spec, bucket_bounds=standard, reasons=reasons + [RELAXED_NOTE] + notes,
-                                trace=trace + [relaxed, rules_step])
+                                trace=trace + [relaxed, rules_step], risk_budget=eq_cap)
     return spec
 
 

@@ -1,4 +1,4 @@
-# Shock watcher, 2026-12-07
+# Shock watcher, 2026-12-11
 
 **Alerts:** none.
 
@@ -8,10 +8,10 @@
 
 | Client | Due now | Change since last review | Last review | Rule move since | Days to next quarterly review |
 |---|---|---|---|---|---|
-| Young professional | nothing | 5.1% | 2026-11-23 | +0.00 | 53 |
-| Near-retiree | nothing | -2.3% | 2026-10-07 | +0.18 | 20 |
+| Young professional | nothing | 4.9% | 2026-11-23 | +0.00 | 53 |
+| Near-retiree | nothing | -2.1% | 2026-10-07 | +0.18 | 20 |
 | ESG-focused investor | nothing | -4.1% | 2026-10-07 | +0.18 | 20 |
 | Regional pension plan | nothing | -2.2% | 2026-10-07 | +0.18 | 20 |
 | University endowment | nothing | 4.4% | 2026-11-23 | +0.00 | 53 |
 
-Data age: prices 0 days, macro 68 days.
+Data age: prices 4 days, macro 72 days.

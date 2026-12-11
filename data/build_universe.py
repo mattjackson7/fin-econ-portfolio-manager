@@ -1,4 +1,4 @@
-"""Rebuild data/universe.csv from the fund-data CSVs in data/.
+"""Rebuild data/universe.csv from the public fund list (data/funds.csv) and fund facts.
 
 Run from the repo root after adding or changing fund data:
     python3 data/build_universe.py
@@ -11,13 +11,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from models.universe import UNIVERSE_FILE, build_universe, find_sources, summary  # noqa: E402
+from models.universe import FUNDS_FILE, UNIVERSE_FILE, build_universe, summary  # noqa: E402
 
 
 def main() -> None:
-    sources = find_sources()
-    print("Sources:", ", ".join(p.name for p in sources))
-    universe = build_universe(sources)
+    print(f"Source: {FUNDS_FILE.name} (public), with fund facts from fund_info.csv")
+    universe = build_universe()
     universe.to_csv(UNIVERSE_FILE, index=False)
     print(f"Saved {UNIVERSE_FILE}")
     print(summary(universe))

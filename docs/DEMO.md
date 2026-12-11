@@ -13,12 +13,12 @@
 **1 · Assistant · mic · 75s**
 > "Hi! I'm 35 and I've got about $150,000 to invest right now. I'm putting in around $15,000 a year until I retire at 65. I have two big goals: an $80,000 down payment on a house when I'm 40, and $5,000 a month in retirement income from 65 to 90. On risk, I could live with about a 30% drop in a bad year, I'd want roughly 90% in stocks, and I'd rate myself an 8 out of 10."
 
-- **See:** 87% stocks · 2% bonds · 11% real assets
+- **See:** 86% stocks · 2% bonds · 12% real assets
 - **Say:** "GPT only listens and explains. It never picks funds."
 - **Fails →** *Try an example* (bottom right)
 
 **2 · "See how it was built" → Portfolio · 90s**
-- Top: $150k invested Jan 2024 → **$217k** today
+- Top: $150k invested Jan 2024 → **$218k** today
 - Scroll to **Why this portfolio**:
   - Willingness **7.1** (three answers, averaged)
   - Goals **88%** funded → 6.8 from funding, but the money is ~36 yrs out → capacity **9.6**
@@ -30,17 +30,17 @@
 **3 · Assistant · mic · 60s**
 > "Oh, I should mention I have two kids. I'll be paying about $10,000 a year for them out of this account for the next 15 years."
 
-- Portfolio → **What changed:** stocks **87% → 75%**, bonds **2% → 20%**
+- Portfolio → **What changed:** stocks **86% → 70%**, bonds **2% → 20%**
 - **Say:** "The $10k a year starts next year. The next 3 years, $30k, sits in bonds: 20%. Total risk drops to an 80/20 mix's. It's also a must-have goal: 88% → 71% funded, capacity 9.6 → 8.8, −0.25 per child → 8.3. Still above 7.1, so willingness sets the risk."
 - **Fails →** *Try an example*, or My Profile → Personal details: 2 · $10,000 · 15
 
 **4 · Scenarios → Past crises → 2008 crisis · 45s**
-- **See:** **−38.5%**
-- **Say:** "Real fund returns, Oct 2007 to Mar 2009, on a copy. The 87%-stock mix would have lost 50.5%."
+- **See:** **−39.2%**
+- **Say:** "Real fund returns, Oct 2007 to Mar 2009, on a copy. The 86%-stock mix would have lost 51.1%."
 
 **5 · Optimize · 45s**
 - Point at **"beyond tangency, no borrowing"**
-- **Say:** "Two-fund separation. λ 2.16 wants y\* = 173% in the tangency portfolio: borrowing 73%. Clients can't borrow, so it moves up the frontier instead. Sharpe 0.411 vs the max 0.412."
+- **Say:** "Two-fund separation. λ 2.16 wants y\* = 173% in the tangency portfolio: borrowing 73%. Clients can't borrow, so it moves up the frontier instead. Sharpe 0.411 vs the max 0.413."
 
 **6 · Close · 15s**
 - "The AI listened and explained. Every number came from a rule you can read."
@@ -64,16 +64,16 @@
 - **Can an aggressive client dodge the stock cap?** No. Total risk ≤ a stock/bond mix at that cap. Without that rule they piled into REITs, crypto and clean energy: Sharpe ≈ 0.
 
 **Frontier & Sharpe**
-- **Our Sharpe = the max Sharpe?** On the CML, every portfolio has the tangency's Sharpe. The demo client's y\* = 1.73 would need borrowing, so it moves up the frontier: 0.410 before the kids, 0.411 after, vs 0.412. A more cautious client (4.6/10) sits exactly on the CML: tangency + T-bills (tested).
+- **Our Sharpe = the max Sharpe?** On the CML, every portfolio has the tangency's Sharpe. The demo client's y\* = 1.73 would need borrowing, so it moves up the frontier: 0.410 before the kids, 0.411 after, vs 0.413. A more cautious client (4.6/10) sits exactly on the CML: tangency + T-bills (tested).
 - **Why does the frontier hug the CML?** CAPM equilibrium returns: every diversified portfolio earns about the market's reward per unit of risk.
 - **Why "risky assets"?** T-bill ETFs are the risk-free asset, where the CML starts.
 - **Sharpe under 1 is bad?** No, that's a hedge-fund rule. Since 2007: S&P 500 **0.53**, 60/40 **0.55**. A steady 1+ long-only means leverage, luck or an error (Madoff ≈ 2.5). Ours subtract the T-bill return actually earned each day.
 
 **Results**
-- **The demo client?** Since 2024, after the kids: Sharpe **0.80** vs **0.74** for a same-risk 80/20, 0.68 for 60/40. Worst fall −13%.
+- **The demo client?** Since 2024, after the kids: Sharpe **0.77** vs **0.74** for a same-risk 80/20, 0.68 for 60/40. Worst fall −13%.
 - **Backtests, 2007–2026?** Walk-forward, net of costs, no look-ahead. Our clients **0.47–0.52**; 60/40 0.55; equal weight 0.43; Markowitz 0.35.
 - **Why does 60/40 edge you?** It's 100% US large caps, the best asset of 2007–26 (international stocks: 0.24). We hold the world, as equilibrium says. In exchange, the near-retiree's worst fall was **−23% vs −36%**.
-- **Retirement only 67% on track after the kids?** $10k a year for 15 years cuts funding to 71%. It's the client's call: save **$3,330/yr more** or **retire at 68** → 80%+. Ask the assistant.
+- **Retirement only 68% on track after the kids?** $10k a year for 15 years cuts funding to 71%. It's the client's call: save **$3,260/yr more** or **retire at 68** → 80%+. Ask the assistant.
 - **A new client with two years of history?** Walk-forward: their amount invested Jan 2024. Labelled as a demo. Planning uses today's amount.
 - **Why do Current and Optimized differ?** Drift. Reviews are quarterly, after a 10% fall, or at 5% drift. See Trade.
 - **The pension?** Judged against its liabilities (TLT proxy). Surplus volatility **10.9%** vs 60/40's 20.6%. Worst funded-ratio fall **−32%** vs −51%. Cost: 4.1% vs 7.7% a year.

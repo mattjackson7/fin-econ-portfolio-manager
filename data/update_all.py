@@ -6,7 +6,8 @@ Run from the repo root:
     python3 data/update_all.py --robustness   # also the robustness tables (about an hour)
 
 Steps (each one is an existing script, run as is):
-    1. build_universe.py      fund list from the fund-data CSVs (new funds, categories, ESG)
+    0. load_fund_info.py      public fund facts from Yahoo (fund size, expense ratio, inception)
+    1. build_universe.py      the fund list from data/funds.csv (categories, ESG labels, duplicates)
     2. load_prices.py --refresh  every fund's full price history again from Yahoo (a full download
                               keeps dividend adjustments consistent; it also re-marks duplicates)
     3. load_macro.py          policy rate, 10-year yield, inflation, unemployment, natural unemployment
@@ -27,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_STEPS = [
+    ["data/load_fund_info.py"],
     ["data/build_universe.py"],
     ["data/load_prices.py", "--refresh"],
     ["data/load_macro.py"],

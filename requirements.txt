@@ -1,10 +1,13 @@
-streamlit
-pandas
-numpy
-scipy
-scikit-learn
-plotly
-yfinance
-pytest
-openai  # assistant chat (needs OPENAI_API_KEY)
-# cvxpy  (add later if we use CVaR optimization)
+# Exact versions the project was built and tested with (Python 3.12). Upgrading? Change a
+# version, run `python3 -m pytest`, and commit only if everything passes.
+streamlit==1.67.0
+pandas==3.1.1
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.9.1
+matplotlib==3.11.2  # report figures (report/make_figures.py)
+plotly==7.1.0
+yfinance==1.8.0
+pytest==9.2.0
+openai==3.63.0
+requests==2.34.2

@@ -1,22 +1,42 @@
-"""The fund universe: build data/universe.csv from fund-data exports, and load it.
+"""The fund universe: build data/universe.csv from public fund data, and load it.
 
-To add funds: add rows to a Bloomberg-format CSV in data/ (or drop a new export with the
-same column headers there), then run
-    python3 data/build_universe.py
-    python3 data/load_prices.py
-Every CSV in data/ that has an "ETF Ticker" column is treated as a source.
+Public (committed, anyone can see):
+    data/funds.csv        ticker, name, asset class of every fund (edit this to add or remove funds)
+    data/fund_info.csv    fund size, expense ratio, inception date from Yahoo Finance (load_fund_info.py)
+    data/universe.csv     built from the two: bucket, category, ESG label, duplicates, reference weight
+Private (never committed; Bloomberg's terms don't allow redistributing its data):
+    Bloomberg's ESG scores, Morningstar ratings and bid-ask spreads, from a Bloomberg export in
+    data/private/ (git-ignored) or the BLOOMBERG_FUND_DATA secret (the export, base64-encoded), which
+    Codespaces and the weekly GitHub Action receive. load_universe() adds them when available;
+    without them (a public visitor) ESG scores are a stated proxy from the funds' names.
+
+To add funds: add rows to data/funds.csv, then run python3 data/update_all.py.
 """
+import base64
+import io
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+FUNDS_FILE = DATA_DIR / "funds.csv"
+FUND_INFO_FILE = DATA_DIR / "fund_info.csv"
+PRIVATE_DIR = DATA_DIR / "private"
+PRIVATE_ENV = "BLOOMBERG_FUND_DATA"  # the Bloomberg export, base64-encoded, as a secret
 UNIVERSE_FILE = DATA_DIR / "universe.csv"
 PRICES_FILE = DATA_DIR / "prices.csv"
 OVERRIDES_FILE = DATA_DIR / "universe_overrides.csv"
 
-# Bloomberg column -> our column. If an export renames a column, fix it here.
+# Fields that come only from Bloomberg: kept out of every committed file.
+PRIVATE_FIELDS = ["esg_score", "morningstar_rating", "bid_ask_spread"]
+# Without Bloomberg's scores, ESG-labelled funds (by name) get this proxy score and all others the
+# second one: "prefer ESG" (average 75) then means about a third in ESG-labelled funds, "require" (80)
+# about two thirds.
+ESG_PROXY_LABELLED, ESG_PROXY_OTHER = 85.0, 70.0
+
+# Bloomberg column -> our column (for the private export). If an export renames a column, fix it here.
 SOURCE_COLUMNS = {
     "ETF Ticker": "ticker",
     "ETF Name": "name",
@@ -71,9 +91,9 @@ ESG_NAME_KEYWORDS = ["ESG", "Fossil Fuel", "Sustainab", "SRI"]
 DUPLICATE_CORRELATION = 0.99
 MIN_OVERLAP_DAYS = 252  # need at least a year of shared history to call two funds duplicates
 
-OUTPUT_COLUMNS = [
-    "ticker", "name", "asset_class", "bucket", "category", "esg_label", "esg_score",
-    "duplicate_of", "ref_weight", "total_net_assets", "expense_ratio", "inception_date", "morningstar_rating", "bid_ask_spread", "source",
+OUTPUT_COLUMNS = [  # public fields only: this file is committed
+    "ticker", "name", "asset_class", "bucket", "category", "esg_label",
+    "duplicate_of", "ref_weight", "total_net_assets", "expense_ratio", "inception_date",
 ]
 
 
@@ -86,11 +106,11 @@ def categorize(name: str, asset_class: str) -> str:
     return "other"
 
 
-def find_sources(data_dir=DATA_DIR) -> list[Path]:
-    """Takes a folder; returns every CSV in it that looks like a fund-data export
-    (has an "ETF Ticker" column), sorted by name."""
+def find_sources(data_dir=PRIVATE_DIR) -> list[Path]:
+    """Takes a folder; returns every CSV in it that looks like a Bloomberg export (has an
+    "ETF Ticker" column), sorted by name. Used for the private Bloomberg fields."""
     found = []
-    for path in sorted(Path(data_dir).glob("*.csv")):
+    for path in sorted(Path(data_dir).glob("*.csv")) if Path(data_dir).exists() else []:
         header = pd.read_csv(path, nrows=0, encoding="utf-8-sig").columns
         if "ETF Ticker" in header:
             found.append(path)
@@ -108,7 +128,7 @@ def read_source(path) -> pd.DataFrame:
     df = df[[c for c in SOURCE_COLUMNS.values() if c in df.columns]].copy()
     missing = [c for c in REQUIRED if c not in df.columns]
     if missing:
-        raise ValueError(f"{Path(path).name}: missing columns {missing}. Columns found: {list(raw.columns)}. "
+        raise ValueError(f"{getattr(path, 'name', 'Bloomberg data')}: missing columns {missing}. Columns found: {list(raw.columns)}. "
                          "Update SOURCE_COLUMNS in models/universe.py.")
     df["ticker"] = df["ticker"].astype(str).str.strip().str.upper()
     df["asset_class"] = df["asset_class"].astype(str).str.strip()
@@ -119,7 +139,7 @@ def read_source(path) -> pd.DataFrame:
         df.loc[(df["esg_score"] < 0) | (df["esg_score"] > 100), "esg_score"] = np.nan
     if "inception_date" in df.columns:
         df["inception_date"] = pd.to_datetime(df["inception_date"], errors="coerce").dt.date
-    df["source"] = Path(path).name
+    df["source"] = Path(path).name if isinstance(path, (str, Path)) else "BLOOMBERG_FUND_DATA secret"
     return df
 
 
@@ -199,19 +219,31 @@ def mark_duplicates(df: pd.DataFrame, prices: pd.DataFrame, overrides_file=OVERR
     return df.reset_index()
 
 
-def build_universe(sources=None, overrides_file=OVERRIDES_FILE, prices_file=PRICES_FILE) -> pd.DataFrame:
-    """Takes export files (default: every one found in data/); returns the universe table.
-    If a ticker appears in several files, the last file (by name) wins. If prices exist,
-    duplicates are marked (see mark_duplicates); load_prices.py redoes this after downloading."""
-    sources = find_sources() if sources is None else sources
-    if not sources:
-        raise FileNotFoundError("No fund-data CSV with an 'ETF Ticker' column found in data/.")
-    df = pd.concat([read_source(p) for p in sources], ignore_index=True)
-    dupes = df["ticker"][df["ticker"].duplicated()].unique().tolist()
+def read_public(funds_file=FUNDS_FILE, info_file=FUND_INFO_FILE) -> pd.DataFrame:
+    """Takes the public fund list and Yahoo's fund facts; returns them joined, one row per fund."""
+    funds = pd.read_csv(funds_file)
+    funds["ticker"] = funds["ticker"].astype(str).str.strip().str.upper()
+    funds["asset_class"] = funds["asset_class"].astype(str).str.strip()
+    dupes = funds["ticker"][funds["ticker"].duplicated()].tolist()
     if dupes:
-        print(f"Note: tickers in more than one file, keeping the last: {dupes}")
-        df = df.drop_duplicates("ticker", keep="last")
+        print(f"Note: tickers listed twice in {Path(funds_file).name}, keeping the last: {dupes}")
+        funds = funds.drop_duplicates("ticker", keep="last")
+    if Path(info_file).exists():
+        info = pd.read_csv(info_file)
+        info["ticker"] = info["ticker"].astype(str).str.upper()
+        funds = funds.merge(info[["ticker", "total_net_assets", "expense_ratio", "inception_date"]], on="ticker", how="left")
+    for col in ("total_net_assets", "expense_ratio", "inception_date"):
+        if col not in funds:
+            funds[col] = np.nan
+    return funds
 
+
+def build_universe(funds_file=FUNDS_FILE, info_file=FUND_INFO_FILE, overrides_file=OVERRIDES_FILE,
+                   prices_file=PRICES_FILE) -> pd.DataFrame:
+    """Takes the public fund list and fund facts; returns the universe table (public fields only):
+    bucket, category, ESG label, duplicates and reference weight. If prices exist, duplicates are
+    marked (see mark_duplicates); load_prices.py redoes this after downloading."""
+    df = read_public(funds_file, info_file)
     unknown = sorted(set(df["asset_class"]) - set(BUCKETS))
     if unknown:
         raise ValueError(f"Unknown asset classes {unknown}. Add them to BUCKETS in models/universe.py.")
@@ -219,24 +251,46 @@ def build_universe(sources=None, overrides_file=OVERRIDES_FILE, prices_file=PRIC
     df["category"] = [categorize(n, c) for n, c in zip(df["name"], df["asset_class"])]
     pattern = "|".join(ESG_NAME_KEYWORDS)
     df["esg_label"] = df["name"].str.contains(pattern, case=False, regex=True).astype(int)
-    if "total_net_assets" not in df.columns:
-        df["total_net_assets"] = np.nan
-
     df = apply_overrides(df, overrides_file)
     df["esg_label"] = df["esg_label"].astype(int)
     bad = sorted(set(df["bucket"]) - set(BUCKETS.values()))
     if bad:
         raise ValueError(f"Unknown buckets after overrides: {bad}. Use one of {sorted(set(BUCKETS.values()))}.")
     prices = pd.read_csv(prices_file, index_col=0, parse_dates=True) if Path(prices_file).exists() else pd.DataFrame()
-    df = mark_duplicates(df, prices)
+    df = mark_duplicates(df, prices, overrides_file)
     return df.reindex(columns=OUTPUT_COLUMNS)
 
 
-def load_universe(path=UNIVERSE_FILE) -> pd.DataFrame:
-    """Reads universe.csv; returns it indexed by ticker (duplicate_of is "" for kept funds)."""
+def private_fields(data_dir=PRIVATE_DIR, env=None) -> pd.DataFrame | None:
+    """Returns Bloomberg's ESG score, Morningstar rating and bid-ask spread by ticker, from the
+    export(s) in data/private/ or else the BLOOMBERG_FUND_DATA secret; None if neither is there."""
+    frames = [read_source(p) for p in find_sources(data_dir)]
+    encoded = (os.environ if env is None else env).get(PRIVATE_ENV, "").strip().strip("'\"")
+    if not frames and encoded:
+        try:
+            frames = [read_source(io.BytesIO(base64.b64decode(encoded)))]
+        except Exception as e:  # a badly pasted secret shouldn't break the dashboard
+            print(f"Warning: couldn't read the {PRIVATE_ENV} secret ({type(e).__name__}); using ESG proxies.")
+    if not frames:
+        return None
+    df = pd.concat(frames).drop_duplicates("ticker", keep="last").set_index("ticker")
+    return df.reindex(columns=PRIVATE_FIELDS)
+
+
+def load_universe(path=UNIVERSE_FILE, private: pd.DataFrame | None | bool = True) -> pd.DataFrame:
+    """Reads universe.csv; returns it indexed by ticker (duplicate_of is "" for kept funds), with
+    Bloomberg's fields added when the private data are available, else ESG proxy scores.
+    The column esg_source says which ("bloomberg" or "proxy (from the fund's name)")."""
     u = pd.read_csv(path, index_col="ticker")
     if "duplicate_of" in u.columns:
-        u["duplicate_of"] = u["duplicate_of"].fillna("")
+        u["duplicate_of"] = u["duplicate_of"].astype(object).fillna("")
+    extra = private_fields() if private is True else (private if isinstance(private, pd.DataFrame) else None)
+    if extra is not None:
+        u = u.drop(columns=[c for c in PRIVATE_FIELDS if c in u.columns]).join(extra, how="left")
+        u["esg_source"] = "bloomberg"
+    elif "esg_score" not in u.columns:
+        u["esg_score"] = np.where(u.get("esg_label", 0) > 0, ESG_PROXY_LABELLED, ESG_PROXY_OTHER)
+        u["esg_source"] = "proxy (from the fund's name)"
     return u
 
 
@@ -251,6 +305,7 @@ def summary(df: pd.DataFrame) -> str:
     for keep, group in dup.groupby("duplicate_of"):
         lines.append(f"  duplicates: kept {keep}, dropped {', '.join(group['ticker'])}")
     lines.append(f"  Funds the optimizer uses: {len(df) - len(dup)}")
-    no_score = df.loc[df["esg_score"].isna(), "ticker"].tolist()
-    lines.append(f"  No ESG score ({len(no_score)}): {', '.join(no_score)}")
+    extra = private_fields()
+    lines.append("  Bloomberg fields (private): " + ("not available here; ESG uses name-based proxies" if extra is None
+                 else f"available for {extra['esg_score'].notna().sum()} funds' ESG scores"))
     return "\n".join(lines)

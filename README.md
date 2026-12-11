@@ -115,7 +115,7 @@ The **Assistant** page in the dashboard is a chat that runs the client survey an
 
 ## Data
 
-- **Funds:** 82 ETFs from a Bloomberg export (`data/ETF data.csv`, plus IBIT added by hand), turned into `data/universe.csv` by `data/build_universe.py` (asset class, category, ESG score, duplicates). 61 are used after removing duplicates. Each has a link to its official page in `data/fund_links.csv`.
+- **Funds:** 82 ETFs listed in `data/funds.csv`, with fund size and costs from Yahoo Finance, built into `data/universe.csv` (asset class, category, duplicates). 61 are used after removing duplicates. Each has a link to its official page in `data/fund_links.csv`. Bloomberg's ESG scores and ratings are private (Bloomberg's terms don't allow redistributing them): they come from `data/private/` or the `BLOOMBERG_FUND_DATA` secret, and public visitors get stated ESG proxies. See `data/README.md`.
 - **Prices:** Yahoo Finance through `yfinance`, adjusted for dividends and splits, 2000 to now (`data/load_prices.py`).
 - **Macro:** FRED series shared with the Fed project (`data/load_macro.py`).
 - **Market factors:** FRED's dollar index, WTI oil, bitcoin and the high-yield spread (`data/load_factors.py`), for scenarios and currency exposure. The risk-free rate is fetched live (FRED DGS3MO) with `macro.csv` as the fallback.

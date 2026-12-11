@@ -40,20 +40,20 @@ def mix(result, universe):
 
 
 def test_demo_client_numbers_are_as_rehearsed(market):
-    """docs/DEMO.md quotes these. Before the kids: 87/2/11, willingness decides. After: the next three years of
+    """docs/DEMO.md quotes these. Before the kids: 86/2/12, willingness decides. After: the next three years of
     support ($30,000) is held in bonds (20%) and total risk is capped at an 80/20 mix's, so the rest isn't made
     riskier; capacity falls but stays above willingness, since the underfunded retirement is decades away (a
     distant goal is not protected by holding bonds)."""
     universe, _ = market
     first, second = build(market, 1), build(market, 2)
     assert 0.80 <= mix(first, universe)["equity"] <= 0.90
-    assert 0.70 <= mix(second, universe)["equity"] <= 0.80
+    assert 0.65 <= mix(second, universe)["equity"] <= 0.75
     assert mix(second, universe)["bonds"] >= 0.20 - 1e-6
     before, steps = {s["key"]: s for s in first.trace}, {s["key"]: s for s in second.trace}
     assert {"willingness", "funded", "near_term", "capacity", "dependents", "risk_used", "horizon",
             "optimizer"} <= set(steps)
-    assert before["optimizer"]["value"] == "87% stocks · 2% bonds · 11% real assets"
-    assert steps["optimizer"]["value"] == "75% stocks · 20% bonds · 5% real assets"
+    assert before["optimizer"]["value"] == "86% stocks · 2% bonds · 12% real assets"
+    assert steps["optimizer"]["value"] == "70% stocks · 20% bonds · 10% real assets"
     assert "80% stock / 20% bond" in steps["optimizer"]["detail"]  # the risk budget follows the bond floor
     assert before["funded"]["value"] == "88% funded" and before["capacity"]["value"] == "9.6 of 10"
     assert steps["funded"]["value"] == "71% funded" and "Support for dependents" in steps["funded"]["detail"]
